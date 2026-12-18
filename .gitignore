@@ -1,0 +1,11 @@
+.venv/
+.tessdata/*
+!.tessdata/LICENSE
+!.tessdata/*.traineddata
+__pycache__/
+data/
+node_modules/
+dist/
+*.tsbuildinfo
+.elecare/
+.ruff_cache/

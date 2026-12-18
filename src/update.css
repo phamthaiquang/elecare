@@ -1,0 +1,53 @@
+.version-panel {
+  margin-top: auto;
+  padding: 9px 24px 17px;
+  flex: none;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+}
+.version-panel > div,
+.update-progress h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.version-panel > div {
+  color: #445363;
+  font-weight: 600;
+  min-height: 32px;
+  justify-content: space-between;
+}
+.version-panel .icon-btn {
+  margin-right: -8px;
+}
+.version-panel .btn {
+  width: 100%;
+  margin-top: 4px;
+}
+.version-panel svg {
+  width: 15px;
+  height: 15px;
+}
+.version-panel p {
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.version-panel [role='alert'] {
+  color: #a93822;
+}
+.version-panel a {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.update-progress h2 {
+  margin-bottom: 16px;
+}
+.update-progress h2 svg {
+  color: var(--accent);
+  width: 22px;
+  height: 22px;
+}
+.update-progress p:last-child {
+  margin: 0;
+}

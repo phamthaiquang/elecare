@@ -1,0 +1,8 @@
+* text=auto eol=lf
+*.zip binary
+*.png binary
+*.onnx binary
+v03/* -text
+*.traineddata binary
+.tessdata/LICENSE -text
+v03/*.csv whitespace=cr-at-eol

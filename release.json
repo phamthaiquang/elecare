@@ -1,0 +1,23 @@
+{
+  "version": "1.1.0",
+  "files": {
+    "app.py": "d151a9a13bbb1a86c730263c09ad7401c3040c0abac5a07f742eeb992acd0931",
+    "manager.py": "6ea88bfa9a6bf136706c8c534e50480e65544a6568c91c60781d9a6e8eead9fb",
+    "updates.py": "cb03bc1408b912788a0cfa83d5c73b865a96d22085fae55e93f7f092b0daa509",
+    "classify.py": "a47d570c6c043f4e929dbb6370514ab2e0feacede5c32936997aa5e645649c24",
+    "vision.py": "f550a38d64c8151cfb0ea62b5a9c0bf36c2c9abc48d48e6dfd19f74e6cd2e728",
+    "export.py": "9fed2692e81e366b4e851cc3d68301d86f451514eb83a2b6be93a57e4b445233",
+    "prepare.py": "d1c955609c313d449ba08f458a2d79e693b568544e9e6b923ac9a5ff079e677e",
+    "requirements.txt": "2e0c77b63ee9d8d15c34742d47f135f2c7711cd9fd119bfc1bec6cd1fff2ff0e",
+    "package.json": "735bcdbf9e5e76c50edd4ae00977f3a8921d4fbaf094083248011699f9f0c237",
+    "frontend.zip": "e0cf9a0109e98d605bfb40fdb56ac8bb0c904468abc8b33ec7d1ca712f30ebac",
+    "assets/demo.png": "fd16fbb78e9fa04a7eadfd060e0caeae9cf17b4ffa2dcb24f297515e67995ede",
+    ".tessdata/eng.traineddata": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
+    ".tessdata/vie.traineddata": "79df64caf7bcfb2a27df5042ecb6121e196eada34da774956995747636d5bfa1",
+    ".tessdata/LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "v03/danh-muc.csv": "048d2a580f82379837905d6f6c1a90a1b4ec854c9d8a8faeb93889c08fcacda1",
+    "v03/model.json": "2071881e1556a115f18089f4ff1d100e3e907a4502cc4b1d36ba5260a9903129",
+    "v03/nguong.json": "0b8d13bff8d2b2037199a5402fcaa4cc916e6381678812328a7e470106b58a3d",
+    "v03/mobilenetv2-embeddings.onnx": "67d8dc77b966b50b37bd1dd69f19b9b67f5357fc1031d7629731e24bd8c78a69"
+  }
+}

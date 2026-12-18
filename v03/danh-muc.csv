@@ -1,0 +1,37 @@
+﻿Mục VOMS,Hạng mục,Mã góc,Tên góc,Số ảnh đề xuất
+01,Vệ sinh / ngoại quan,01A,Toàn cảnh trạm / cụm tủ,9
+01,Vệ sinh / ngoại quan,01B,Mặt trước / góc chéo,10
+01,Vệ sinh / ngoại quan,01C,Hông / mặt sau,7
+02,Biển bảng,02A,Biển và vị trí lắp,1
+02,Biển bảng,02B,Biển có đèn sáng,2
+03,Đèn chiếu sáng,03A,Đèn và vị trí lắp,0
+03,Đèn chiếu sáng,03B,Đèn sáng trong khung,2
+04,Tủ và bình PCCC,04A,Ngoại quan tủ PCCC,11
+04,Tủ và bình PCCC,04B,Tổng quan bình trong tủ,3
+04,Tủ và bình PCCC,04C,Cận áp kế / chốt,5
+04,Tủ và bình PCCC,04D,Tem / phiếu kiểm tra / QR,3
+05,Tem nhãn / bảng nội quy,05A,Tem mã / serial trên tủ,7
+05,Tem nhãn / bảng nội quy,05B,Bảng thông số / SN trên màn hình,4
+05,Tem nhãn / bảng nội quy,05C,Bảng nội quy,2
+06,Tủ mạng / rack,06A,Ngoại quan tủ mạng,5
+06,Tủ mạng / rack,06B,Nội quan / thiết bị mạng,2
+07,Tủ điện,07A,Ngoại quan tủ điện,7
+07,Tủ điện,07B,Nội quan / đấu nối,7
+08,Tủ đổi pin,08A,Lưới lọc / vùng lưới gió,4
+08,Tủ đổi pin,08B,Tổng quan nội quan tủ,8
+08,Tủ đổi pin,08C,Khoang pin / con lăn / đầu nối,15
+08,Tủ đổi pin,08D,Quạt nhìn thấy,6
+08,Tủ đổi pin,08E,Cận bo mạch / linh kiện nội quan,2
+09,An toàn điện,09A,Nguồn / đấu nối đầu vào,10
+09,An toàn điện,09B,Tiếp địa / điểm nối đất,7
+09,An toàn điện,09C,Cảm biến khói,2
+09,An toàn điện,09D,Thiết bị bảo vệ điện,10
+09,An toàn điện,09E,Cận cụm điện chưa rõ chức năng,5
+10,Tính năng tủ,10A,Chốt khóa pin,0
+10,Tính năng tủ,10B,Toàn cảnh pin đang nhô / nhả,3
+10,Tính năng tủ,10C,Vị trí cảm biến cửa,6
+10,Tính năng tủ,10D,Màn hình thao tác / trạng thái,5
+12,Bệ bê tông,12A,Nhìn rõ bệ dưới tủ,4
+13,Hệ thống camera,13A,Camera gắn trên tủ,4
+13,Hệ thống camera,13B,Camera của trạm,0
+13,Hệ thống camera,13C,Màn hình xem camera,1

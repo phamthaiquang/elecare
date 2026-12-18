@@ -1,0 +1,309 @@
+body:has(.batch[open]) {
+  overflow: hidden;
+}
+.batch {
+  width: min(1160px, 96vw);
+  height: min(840px, 94dvh);
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 18px;
+  color: var(--text);
+  background: white;
+  box-shadow: 0 24px 100px #081c164d;
+  font-size: 14px;
+  overflow: hidden;
+}
+.batch::backdrop {
+  background: #0a171599;
+  backdrop-filter: blur(4px);
+}
+.batch[open],
+.batch-options,
+.batch-view {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.batch svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+.batch button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+.batch-heading,
+.batch h3,
+.batch-row,
+.batch-row label,
+.batch-missing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.batch-heading {
+  padding: 13px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.batch-heading > svg,
+.batch h3 svg {
+  color: var(--accent);
+}
+.batch h2 {
+  flex: 1;
+  font-size: 16px;
+  margin: 0;
+}
+.batch h3 {
+  font-size: 14px;
+  margin: 16px 0 0;
+}
+.batch-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) min(44vw, 390px);
+  min-height: 0;
+  flex: 1;
+}
+.batch-view {
+  position: relative;
+  color: white;
+  background: #141b1e;
+}
+.batch-view .editor-preview {
+  flex: 1;
+  padding-bottom: 0;
+}
+.batch-view .editor-frame {
+  border-style: dashed;
+}
+.batch-label {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 18px;
+  background: #082620cd;
+  padding: 6px 12px;
+  white-space: nowrap;
+  font-size: 12px;
+  pointer-events: none;
+}
+.batch-nav,
+.batch-thumbs {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.batch-nav {
+  justify-content: center;
+  padding: 8px 16px;
+  font-size: 13px;
+}
+.batch-nav button,
+.batch-thumbs button {
+  border: 0;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  flex: none;
+  cursor: pointer;
+  border-radius: 8px;
+}
+.batch-nav button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+}
+.batch-nav button:hover:enabled {
+  background: #ffffff24;
+}
+.batch-nav span {
+  color: #b4c2c4;
+}
+.batch-nav strong {
+  font-weight: 500;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.batch-thumbs {
+  overflow-x: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  padding: 0 18px 16px;
+  flex: none;
+}
+.batch-thumbs button {
+  position: relative;
+  padding: 2px;
+  border: 2px solid transparent;
+}
+.batch-thumbs button:first-child {
+  margin-left: auto;
+}
+.batch-thumbs button:last-child {
+  margin-right: auto;
+}
+.batch-thumbs [aria-pressed='true'] {
+  border-color: #48e8bf;
+}
+.batch-thumbs img {
+  width: 66px;
+  height: 54px;
+  display: block;
+  object-fit: cover;
+  border-radius: 4px;
+}
+.batch-thumbs span {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  padding: 1px 6px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 700;
+  background: #ffe2a3;
+  color: #7e4700;
+}
+.batch-options fieldset {
+  flex: 1;
+  margin: 0;
+  padding: 22px;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.batch-options label {
+  font-size: 13px;
+}
+.batch-options fieldset > label {
+  display: grid;
+  gap: 8px;
+  font-weight: 600;
+}
+.batch-options p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.batch-options textarea,
+.batch-options select {
+  color: var(--text);
+  background: white;
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid #dbe2df;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 400;
+  text-overflow: ellipsis;
+}
+.batch-options textarea {
+  line-height: 1.5;
+  resize: vertical;
+  min-height: 84px;
+}
+.batch-options input[type='color'] {
+  background: none;
+  border: 1px solid var(--line);
+  width: 30px;
+  height: 28px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.batch-options input[type='checkbox'] {
+  margin: 0;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+.batch-row {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.batch-row select {
+  width: auto;
+  padding: 7px;
+}
+.batch-missing {
+  background: none;
+  border: 0;
+  padding: 4px 0;
+  font: inherit;
+  color: #9c5205;
+  cursor: pointer;
+}
+.batch-options footer {
+  padding: 16px 22px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 8px;
+}
+.batch-options [role='alert'] {
+  color: #ad3429;
+  max-height: 80px;
+  overflow: auto;
+}
+@media (max-width: 860px), (max-height: 520px) {
+  .batch {
+    width: 100vw;
+    height: 100dvh;
+    border-radius: 0;
+  }
+  .batch-heading {
+    padding: 8px 12px;
+  }
+  .batch-options fieldset {
+    padding: 14px;
+  }
+  .batch-options footer {
+    padding: 10px 14px;
+  }
+  .batch-thumbs {
+    padding: 0 10px 6px;
+  }
+  .batch-thumbs img {
+    width: 48px;
+    height: 38px;
+  }
+  .batch-nav {
+    padding-block: 1px;
+  }
+  .batch-view .editor-preview {
+    gap: 4px;
+    padding-top: 8px;
+  }
+}
+@media (max-width: 740px) and (min-height: 521px) {
+  .batch-content {
+    grid-template-columns: 100%;
+    grid-template-rows: minmax(0, 48%) minmax(0, 1fr);
+  }
+  .batch-options footer {
+    grid-template-columns: auto 1fr;
+  }
+  .batch-options footer .btn {
+    font-size: 12px;
+    padding-inline: 8px;
+  }
+  .batch-options [role='alert'] {
+    grid-column: 1 / -1;
+  }
+  .batch-options select,
+  .batch-options textarea {
+    font-size: 16px;
+  }
+}
