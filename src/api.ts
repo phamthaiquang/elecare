@@ -23,6 +23,7 @@ export type Photo = {
   reason: string
   learned?: boolean
   trainingSample?: boolean
+  trainingLabels?: { categories: string[]; angles: string[] } | null
   cabinet?: number | null
   captured?: string
   imported?: string
@@ -55,6 +56,7 @@ export type Note = {
 }
 export type Library = {
   trainingCount: number
+  trainable: string[]
   profile: Profile | null
   documents: DocumentFile[]
   templates: Template[]

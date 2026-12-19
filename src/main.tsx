@@ -784,14 +784,14 @@ function App() {
               </button>
               {popup === 'learn' && (
                 <div className="popover learning-pop">
-                  <strong>Học từ nhãn đã duyệt</strong>
+                  <strong>Học từ mẫu đã xác nhận</strong>
                   <p>
-                    Chỉ duyệt nhãn mới tạo hoặc cập nhật mẫu. Lưu nháp không thay mẫu đã duyệt. Bỏ duyệt loại
-                    mẫu khỏi gợi ý.
+                    Duyệt nhãn chỉ cập nhật hồ sơ. Để dạy AI, mở menu thư mục, chọn Thêm mẫu huấn luyện rồi
+                    xác nhận các nhãn muốn dùng. Bỏ duyệt ảnh sẽ gỡ mẫu.
                   </p>
                   <p>
-                    Ảnh minh họa và biên bản không dùng để học. {library.quarantined} mẫu cũ thiếu nguồn duyệt
-                    đã được cách ly.
+                    Ảnh minh họa và biên bản không dùng để học. {library.quarantined} mẫu cũ thiếu xác nhận
+                    huấn luyện đã được cách ly.
                   </p>
                 </div>
               )}
@@ -836,8 +836,8 @@ function App() {
                   {preparing
                     ? 'Đang tính gợi ý từ ảnh gốc…'
                     : group === 'training'
-                      ? 'Mở từng ảnh để đối chiếu và duyệt nhãn. Tên thư mục không được dùng làm nhãn.'
-                      : 'Ảnh chờ duyệt và chưa có góc được xếp trước. Gợi ý chỉ có hiệu lực khi bạn duyệt.'}
+                      ? 'Mở từng ảnh đã duyệt, chọn nhãn và xác nhận mẫu huấn luyện. AI chỉ học sau khi bạn xác nhận riêng.'
+                      : 'Ảnh chờ duyệt và chưa có góc được xếp trước. Duyệt hồ sơ không làm thay đổi mẫu huấn luyện.'}
                 </p>
               )}
               {library.undo && (
@@ -1211,6 +1211,7 @@ function App() {
         <Editor
           key={editing.id}
           photo={editing}
+          trainable={group === 'training' && !station.demo ? library.trainable : undefined}
           cabinets={library.profile?.cabinets ?? 0}
           onLayer={(remove) => {
             setEdited(undefined)

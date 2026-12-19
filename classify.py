@@ -56,6 +56,7 @@ def _load_session() -> ort.InferenceSession:
 
 
 CATEGORIES = _catalogue()
+TRAINABLE = frozenset(_MODEL["main"])
 _ANGLES = {a["id"]: c["id"] for c in CATEGORIES for a in c["angles"]}
 _SESSION = _load_session()
 _LABELS = _MODEL["main"] + _MODEL["angles"]
@@ -107,7 +108,7 @@ def learning_count(db: sqlite3.Connection) -> int:
 def learn(db: sqlite3.Connection, key: str, image: Image.Image, categories, angles) -> bool:
     """Keep at most one example per original, in the caller's label-save transaction."""
     # BBKK/BBBD remain manual, even if a similar document is imported later.
-    main = sorted(set(categories).intersection(_MODEL["main"]))
+    main = sorted(set(categories).intersection(TRAINABLE))
     if not main:
         db.execute("DELETE FROM corrections WHERE photo=?", (key,))
         return False
@@ -170,7 +171,7 @@ def suggest(image: Image.Image, db: sqlite3.Connection | None = None) -> dict:
         return {
             **example,
             "learned": True,
-            "reason": "Gợi ý từ ảnh tương tự bạn đã sửa nhãn. Điểm xếp hạng vẫn do V03 tính.",
+            "reason": "Gợi ý từ mẫu huấn luyện đã xác nhận. Điểm xếp hạng vẫn do V03 tính.",
             "scores": scores,
         }
     categories = [code for code in _MODEL["main"] if scores[code] >= _MODEL["threshold"]]

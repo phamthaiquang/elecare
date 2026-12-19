@@ -1,6 +1,6 @@
 # Đề xuất: Kho hồ sơ theo kỳ là màn hình chính
 
-Bản triển khai thử và các bước chưa kiểm chứng được ghi trong [báo cáo kiểm thử](qa/workspace.md). Các tiêu chí bên dưới là đặc tả ban đầu.
+Bản triển khai thử và các bước chưa kiểm chứng được ghi trong [báo cáo kiểm thử](qa/workspace.md). Tiêu chí huấn luyện đã cập nhật theo [PR #15](https://github.com/phamthaiquang/elecare/pull/15).
 
 ## 1. Kho hồ sơ: Kỳ → Trạm → Lần bảo dưỡng
 
@@ -24,7 +24,7 @@ Bản triển khai thử và các bước chưa kiểm chứng được ghi tron
 
 - [ ] Một mã có hai kỳ và một kỳ có hai lượt: vẫn mở, nhập và lọc đúng hồ sơ; kỳ qua năm hiển thị đúng. Ảnh chụp bổ sung giữ đúng metadata thực, hồ sơ chưa rõ không bị gán bừa.
 - [ ] Chọn ảnh trong kho và dán ảnh ngoài đều mở được Note; lọc được có/chưa có note; cập nhật lô có xem trước và hoàn tác. Kiểm tra ảnh gốc và metadata không đổi; không sửa nhãn/mẫu ngoài ý muốn.
-- [ ] Không còn tab Phân loại. Menu thư mục mở bước duyệt mẫu; lưu nháp không sinh mẫu, duyệt mới có, bỏ duyệt loại khỏi gợi ý. Chuẩn bị gửi tự gợi ý nhưng không gửi gì thật.
+- [x] Không còn tab Phân loại. Menu thư mục mở bước duyệt mẫu. Lưu nháp và duyệt hồ sơ không sinh mẫu. Người dùng xác nhận huấn luyện riêng. Bỏ duyệt loại mẫu khỏi gợi ý. Chuẩn bị gửi chỉ xem trước.
 - [ ] Không phát sinh bản sao ảnh gốc nếu một ảnh cùng lượt được tham chiếu ở hai mục có chứng cứ phù hợp. Kiểm thử trên dữ liệu giả gồm 3 tủ, 48 ảnh và 2 PDF; không đưa ảnh thực địa hay thông tin truy cập vào repo công khai.
 
 **Thứ tự:** Giữ an toàn dữ liệu cũ, dựng kho theo kỳ và hồ sơ; sau đó tách Note; cuối cùng chuyển Phân loại vào bước Chuẩn bị gửi và đặt huấn luyện vào menu ngữ cảnh. Nối Drive theo PR #11, không bắt luồng duyệt phụ thuộc vào một lần đồng bộ thành công.

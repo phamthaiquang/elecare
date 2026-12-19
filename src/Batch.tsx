@@ -94,8 +94,7 @@ export default function Batch({ action, lib, photos, onClose, onDone }: Props) {
     return (
       <Sheet title="Đổi hạng mục theo lô" close={onClose}>
         <p>
-          {lib.station.name} · {photos.length} ảnh. Thao tác thay các nhãn làm việc và giữ mẫu đã duyệt trước
-          đó.
+          {lib.station.name} · {photos.length} ảnh. Thao tác thay nhãn làm việc và giữ nguyên mẫu huấn luyện.
         </p>
         <label>
           Hạng mục đích

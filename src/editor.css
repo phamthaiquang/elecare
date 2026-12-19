@@ -209,6 +209,29 @@ body:has(.editor[open]) {
 .editor-scroll section + section {
   border-top: 1px solid var(--line);
 }
+.editor-scroll .training-panel {
+  margin-top: 12px;
+  padding: 14px;
+  background: var(--mint);
+  border-radius: 10px;
+}
+.training-panel label {
+  line-height: 1.45;
+  font-weight: 600;
+}
+.training-panel .training-angle {
+  margin: 8px 0 0 20px;
+  font-weight: 450;
+}
+.training-panel .training-angle:has(:disabled) {
+  color: var(--muted);
+  cursor: default;
+}
+.training-panel .btn {
+  min-height: 38px;
+  height: auto;
+  white-space: normal;
+}
 .editor-scroll h3 {
   margin: 0;
   display: flex;

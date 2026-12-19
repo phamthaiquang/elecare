@@ -16,10 +16,11 @@ from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, Field
 from pypdf import PdfReader
 
-from classify import learn, suggest
+from classify import TRAINABLE, learn, suggest
 from vision import stamp
 
 router = APIRouter(prefix="/api")
+SCHEMA_VERSION = 3
 MONTH = r"[1-9]\d{3}-(?:0[1-9]|1[0-2])"
 CODE = r"[A-Z][A-Z0-9]*(?:[.-][A-Z0-9]+)*\d"
 Folder = re.compile(rf"({CODE})_({MONTH})_({MONTH})(?:_L([1-9]\d*))?", re.IGNORECASE | re.ASCII)
@@ -31,7 +32,7 @@ def backup_before_upgrade(data: Path):
         return
     source = sqlite3.connect(path)
     try:
-        if source.execute("PRAGMA user_version").fetchone()[0] >= 2:
+        if source.execute("PRAGMA user_version").fetchone()[0] >= SCHEMA_VERSION:
             return
         directory = data / "backups"
         directory.mkdir(exist_ok=True)
@@ -73,11 +74,16 @@ def initialize(db):
             photo TEXT PRIMARY KEY, backbone TEXT, embedding BLOB, labels TEXT
         );
     """)
-    if db.execute("PRAGMA user_version").fetchone()[0] < 2:
-        # 1.2.x kept no proof of the label version that taught a sample.
-        db.execute("BEGIN IMMEDIATE")
-        db.execute("INSERT OR IGNORE INTO unverified_examples SELECT * FROM corrections")
-        db.execute("DELETE FROM corrections")
+    db.execute("BEGIN IMMEDIATE")
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    if version >= SCHEMA_VERSION:
+        db.commit()
+        return
+    # Neither 1.2.1 nor the first workspace build recorded separate consent to train.
+    # Keep both the old examples and the user's report approvals.
+    db.execute("INSERT OR IGNORE INTO unverified_examples SELECT * FROM corrections")
+    db.execute("DELETE FROM corrections")
+    if version < 2:
         # Only untouched automatic predictions can be identified unambiguously.
         # Keep their original values archived. Never clear a user-edited label.
         db.execute("""UPDATE images SET metadata=json_set(metadata,
@@ -91,10 +97,10 @@ def initialize(db):
                    '$.manualLabels',json('true'),'$.learned',json('false'),
                    '$.reason','Nhãn cũ cần đối chiếu lại.')
                    WHERE json_extract(metadata,'$.learned')=1""")
-        db.execute("""UPDATE images SET metadata=json_remove(metadata,'$.trainingSample')
-                      WHERE json_extract(metadata,'$.trainingSample') IS NOT NULL""")
-        db.execute("PRAGMA user_version=2")
-        db.commit()
+    db.execute("""UPDATE images SET metadata=json_remove(metadata,'$.trainingSample','$.trainingLabels')
+                  WHERE json_extract(metadata,'$.trainingSample') IS NOT NULL""")
+    db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+    db.commit()
 
 
 def dossier(db, station):
@@ -138,6 +144,7 @@ def summary(db, station, stations):
             for r in db.execute("SELECT * FROM templates ORDER BY rowid DESC")
         ],
         "quarantined": db.execute("SELECT COUNT(*) FROM unverified_examples").fetchone()[0],
+        "trainable": sorted(TRAINABLE),
     }
 
 
@@ -316,7 +323,9 @@ def save_labels(db, row, body):
     profile = dossier(db, station)
     labels = {"categories": sorted(cats), "angles": sorted(angles), "cabinet": body.cabinet}
     changed = any(item.get(k) != v for k, v in labels.items())
-    intent = body.intent or ("approve" if body.approved else "revoke" if not changed else "draft")
+    intent = body.intent or (
+        "approve" if body.approved else "revoke" if item["approved"] and not changed else "draft"
+    )
     if (intent == "approve") != body.approved:
         raise HTTPException(422, "Trạng thái duyệt không khớp.")
     if body.cabinet and body.cabinet > ((profile or {}).get("cabinets") or 0):
@@ -334,22 +343,56 @@ def save_labels(db, row, body):
         if profile and any(per_cabinet(a) for a in angles) and not body.cabinet:
             raise HTTPException(422, "Chọn tủ cho góc chụp này.")
         values["approvedLabels"] = labels
-        values["trainingSample"] = False
-        if not core.get_station(db, station)["demo"]:
-            raw = db.execute("SELECT original FROM images WHERE id=?", (key,)).fetchone()[0]
-            image, _ = core.decode(raw)
-            values["trainingSample"] = learn(db, key, image, cats, angles)
-            db.execute("DELETE FROM unverified_examples WHERE photo=?", (key,))
     elif intent == "revoke":
         db.execute("DELETE FROM corrections WHERE photo=?", (key,))
-        values.update(trainingSample=False, approvedLabels=None)
+        values.update(trainingSample=False, trainingLabels=None, approvedLabels=None)
     return core.update(db, row, values)
+
+
+class TrainingChoice(BaseModel, extra="forbid"):
+    version: int = Field(ge=1)
+    action: Literal["confirm", "remove"]
+    categories: set[str] = Field(default_factory=set)
+    angles: set[str] = Field(default_factory=set)
+
+
+@router.post("/photos/{key}/training")
+def training(key: str, body: TrainingChoice):
+    """Only a separate, explicit confirmation may replace the active example."""
+    import app as core
+
+    with core.WORKERS, core.connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = core.find(db, key, body.version)
+        item = core.photo(row)
+        if body.action == "remove":
+            db.execute("DELETE FROM corrections WHERE photo=?", (key,))
+            return core.update(db, row, {"trainingSample": False, "trainingLabels": None})
+        if core.get_station(db, item["station"])["demo"]:
+            raise HTTPException(422, "Ảnh minh họa không dùng để huấn luyện.")
+        approved = item.get("approvedLabels")
+        if not item["approved"] or not approved:
+            raise HTTPException(409, "Hãy duyệt nhãn cho hồ sơ trước khi xác nhận mẫu.")
+        cats, angles = body.categories, body.angles
+        if (
+            not cats
+            or not cats <= TRAINABLE.intersection(approved["categories"])
+            or not angles.issubset(approved["angles"])
+            or any(a[:2] not in cats for a in angles)
+        ):
+            raise HTTPException(422, "Chỉ chọn hạng mục và góc đã duyệt. Biên bản không dùng để học.")
+        raw = db.execute("SELECT original FROM images WHERE id=?", (key,)).fetchone()[0]
+        image, _ = core.decode(raw)
+        if not learn(db, key, image, cats, angles):
+            raise HTTPException(422, "Không thể lưu mẫu huấn luyện này.")
+        snapshot = {"categories": sorted(cats), "angles": sorted(angles)}
+        return core.update(db, row, {"trainingSample": True, "trainingLabels": snapshot})
 
 
 def on_move(db, key):
     db.execute("DELETE FROM corrections WHERE photo=?", (key,))
     db.execute(
-        """UPDATE images SET metadata=json_set(json_remove(metadata,'$.cabinet','$.approvedLabels'),
+        """UPDATE images SET metadata=json_set(json_remove(metadata,'$.cabinet','$.approvedLabels','$.trainingLabels'),
             '$.approved',json('false'),'$.trainingSample',json('false')) WHERE id=?""",
         (key,),
     )
@@ -535,14 +578,23 @@ def undo(station: str, token: str):
         rows = checked_rows(db, station, {k: v["version"] for k, v in saved.items()})
         cabinets = (dossier(db, station) or {}).get("cabinets") or 0
         for row in rows:
-            previous = saved[row["id"]]["metadata"]
-            if (json.loads(previous).get("cabinet") or 0) > cabinets:
+            previous = json.loads(saved[row["id"]]["metadata"])
+            # A pre-upgrade undo snapshot may still refer to a quarantined example.
+            current = core.photo(row)
+            for field in ("trainingSample", "trainingLabels"):
+                previous.pop(field, None)
+                if field in current:
+                    previous[field] = current[field]
+            if (previous.get("cabinet") or 0) > cabinets:
                 raise HTTPException(409, "Số tủ đã thay đổi. Không thể hoàn tác lô này.")
             if entry["action"] != "labels":
-                layer = json.loads(previous).get("annotation")
+                layer = previous.get("annotation")
                 annotated(db, row, Layer(**layer) if layer else None)
             else:
                 db.execute("UPDATE images SET version=version+1 WHERE id=?", (row["id"],))
-            db.execute("UPDATE images SET metadata=? WHERE id=?", (previous, row["id"]))
+            db.execute(
+                "UPDATE images SET metadata=? WHERE id=?",
+                (json.dumps(previous, ensure_ascii=False), row["id"]),
+            )
         db.execute("DELETE FROM undo_log WHERE station=?", (station,))
         return {"count": len(rows)}

@@ -68,7 +68,9 @@ Nhập số tủ theo BBKK hoặc xác nhận bằng tay. Trong **Kiểm tra gó
 
 Mở **Chuẩn bị gửi** để tính gợi ý V03 và xem trước ảnh, PDF đã duyệt theo đúng lần bảo dưỡng. Đối chiếu mã trạm, kỳ, lần và mã phiếu. Bản này chỉ xem trước cục bộ, chưa gửi VOMS hay thực hiện Hoàn công.
 
-Nhấp chuột phải vào một hồ sơ hoặc dùng nút menu rồi chọn **Thêm mẫu huấn luyện**. Chỉ **Duyệt nhãn** mới tạo hoặc thay mẫu học cho ảnh hợp lệ. **Lưu nháp** giữ nguyên mẫu đã duyệt trước đó nếu có. **Bỏ duyệt** loại mẫu khỏi gợi ý. Ảnh minh họa, PDF và các nhãn biên bản 11, 14 không dùng để học. Mẫu cũ thiếu thông tin duyệt được cách ly khi nâng cấp.
+**Duyệt nhãn** chỉ xác nhận nhãn cho hồ sơ. **Lưu nháp** và **Duyệt nhãn** đều giữ nguyên mẫu AI đang dùng, kể cả khi đổi hạng mục. **Bỏ duyệt** ảnh sẽ gỡ cả mẫu huấn luyện của ảnh đó.
+
+Để dạy AI, nhấp chuột phải vào hồ sơ hoặc dùng nút menu rồi chọn **Thêm mẫu huấn luyện**. Mở một ảnh đã duyệt, chọn riêng hạng mục và góc muốn dùng rồi bấm **Xác nhận mẫu huấn luyện**. Có thể dùng một phần nhãn đã duyệt. **Xác nhận thay mẫu** cập nhật cùng một mẫu. **Gỡ mẫu khỏi AI** giữ nguyên trạng thái duyệt hồ sơ. Ảnh minh họa, PDF và hạng mục biên bản 11, 14 không dùng để học. Mẫu tự tạo từ bản cũ được cách ly khi nâng cấp, nhãn hồ sơ được giữ lại.
 
 ### Note và hoàn tác
 

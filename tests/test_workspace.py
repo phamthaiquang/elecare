@@ -77,6 +77,17 @@ class WorkspaceTests(unittest.TestCase):
             ),
         )
 
+    def train(self, p, categories=None, angles=None):
+        return review.training(
+            p["id"],
+            review.TrainingChoice(
+                version=p["version"],
+                action="confirm",
+                categories=p["categories"] if categories is None else categories,
+                angles=p["angles"] if angles is None else angles,
+            ),
+        )
+
     def conflict(self, fn, *args):
         with self.assertRaises(HTTPException) as exc:
             fn(*args)
@@ -148,7 +159,7 @@ class WorkspaceTests(unittest.TestCase):
         inbox.scan()
         p, q = app.library(self.station)["photos"]
         other = review.profile("new", profile(visit=2))["station"]
-        p = self.labels(p, "approve")
+        p = self.train(self.labels(p, "approve"))
         app.move(self.station, app.Move(versions={p["id"]: p["version"]}, target=other))
         app.remove(self.station, app.Selection(versions={q["id"]: q["version"]}))
         app.initialize()
@@ -158,6 +169,7 @@ class WorkspaceTests(unittest.TestCase):
         moved = app.library(other)
         self.assertEqual(moved["trainingCount"], 0)
         self.assertFalse(moved["photos"][0]["approved"])
+        self.assertFalse(moved["photos"][0].get("trainingLabels"))
         self.assertIsNone(moved["photos"][0].get("cabinet"))
         self.assertEqual(f.read_bytes(), picture(2))
 
@@ -228,7 +240,7 @@ class WorkspaceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             inbox.safe_path(self.incoming, "../outside/outside.png")
 
-    def test_learning_only_from_explicit_approval_and_revoke(self):
+    def test_report_approval_never_teaches_and_training_requires_explicit_confirmation(self):
         other = review.profile("new", profile(visit=2))["station"]
         p = self.upload(app.encode(cabinet(), "PNG"))
         self.upload(app.encode(ImageEnhance.Brightness(cabinet()).enhance(0.8), "PNG"), other)
@@ -239,14 +251,26 @@ class WorkspaceTests(unittest.TestCase):
         p = self.labels(p)
         self.assertFalse(suggested().get("learned"))
         self.assertEqual(app.library(other)["trainingCount"], 0)
+        self.conflict(self.train, p)
+        p = self.labels(p, "approve")
+        self.assertTrue(p["approved"])
+        self.assertFalse(p.get("trainingSample"))
+        self.assertEqual(app.library(other)["trainingCount"], 0)
+        self.assertFalse(suggested().get("learned"))
         for _ in range(2):
-            p = self.labels(p, "approve")
+            p = self.train(p)
             self.assertEqual(app.library(other)["trainingCount"], 1)
+            self.assertTrue(suggested()["learned"])
             self.assertEqual(suggested()["angles"], ["08C"])
         p = self.labels(p, "draft", ("07A",), None)
         self.assertEqual(suggested()["angles"], ["08C"])
         self.assertFalse(p["approved"])
+        self.conflict(self.train, p)
         p = self.labels(p, "approve", ("07A",), None)
+        self.assertEqual(p["approvedLabels"]["angles"], ["07A"])
+        self.assertEqual(p["trainingLabels"]["angles"], ["08C"])
+        self.assertEqual(suggested()["angles"], ["08C"])
+        p = self.train(p)
         self.assertEqual(suggested()["angles"], ["07A"])
         self.assertEqual(app.library(other)["trainingCount"], 1)
         self.labels(p, "revoke", ("07A",), None)
@@ -254,6 +278,75 @@ class WorkspaceTests(unittest.TestCase):
         self.assertFalse(suggested().get("learned"))
         self.assertFalse(review.proposals(self.station))
         self.assertFalse(app.library(other)["photos"][0]["categories"])
+
+    def test_training_subset_removal_and_stale_requests_are_independent_of_report(self):
+        p = self.labels(self.upload(app.encode(cabinet(), "PNG")), "approve", ("08C", "12A"))
+        for cats, angles in ((["07"], []), (["08"], ["08A"]), (["08"], ["12A"]), ([], [])):
+            with self.assertRaises(HTTPException) as exc:
+                self.train(p, cats, angles)
+            self.assertEqual(exc.exception.status_code, 422)
+        trained = self.train(p, ["08"], ["08C"])
+        self.assertEqual(trained["trainingLabels"], {"categories": ["08"], "angles": ["08C"]})
+        self.assertEqual(trained["approvedLabels"], p["approvedLabels"])
+        self.conflict(self.train, p)
+        with app.connection() as db:
+            self.assertEqual(review.suggest(cabinet(), db)["categories"], ["08"])
+        removed = review.training(p["id"], review.TrainingChoice(action="remove", version=trained["version"]))
+        self.assertTrue(removed["approved"])
+        self.assertEqual(removed["approvedLabels"], p["approvedLabels"])
+        self.assertFalse(removed["trainingSample"])
+        self.assertEqual(app.library(self.station)["trainingCount"], 0)
+        self.conflict(self.train, trained)
+        p = self.train(removed)
+        p = self.labels(p, "draft", ("07A",), None)
+        self.labels(p, "revoke", ("07A",), None)
+        self.assertEqual(app.library(self.station)["trainingCount"], 0)
+
+    def test_training_rejects_demo_and_document_labels(self):
+        with app.connection() as db:
+            p = app.add_image(db, "demo", "demo.png", picture(), demo={"approved": False})["photo"]
+        p = self.labels(p, "approve", ("07A",), None)
+        with self.assertRaises(HTTPException) as error:
+            self.train(p)
+        self.assertEqual(error.exception.status_code, 422)
+        photo = self.upload(picture(1))
+        for category in ("11", "14"):
+            photo = app.labels(
+                photo["id"],
+                app.Labels(categories=[category], angles=[], approved=True, version=photo["version"]),
+            )
+            with self.assertRaises(HTTPException) as error:
+                self.train(photo)
+            self.assertEqual(error.exception.status_code, 422)
+        self.assertEqual(app.library(self.station)["trainingCount"], 0)
+
+    def test_first_workspace_upgrade_quarantines_auto_training_even_after_undo(self):
+        p = self.labels(self.upload(app.encode(cabinet(), "PNG")), "approve")
+        with app.connection() as db:
+            self.assertTrue(review.learn(db, p["id"], cabinet(), ["08"], ["08C"]))
+            p = app.update(db, app.find(db, p["id"]), {"trainingSample": True})
+            db.execute("PRAGMA user_version=2")
+        token = review.batch(
+            self.station,
+            review.Batch(
+                versions={p["id"]: p["version"]}, action="labels", categories=["07"], angles=["07A"]
+            ),
+        )["token"]
+        app.initialize()
+        review.undo(self.station, token)
+        lib = app.library(self.station)
+        self.assertEqual((lib["trainingCount"], lib["quarantined"]), (0, 1))
+        restored = lib["photos"][0]
+        self.assertTrue(restored["approved"])
+        self.assertEqual(restored["approvedLabels"], p["approvedLabels"])
+        self.assertFalse(restored.get("trainingSample"))
+        restored = self.labels(restored, "approve")
+        self.assertEqual(app.library(self.station)["trainingCount"], 0)
+        self.train(restored)
+        app.initialize()
+        lib = app.library(self.station)
+        self.assertEqual((lib["trainingCount"], lib["quarantined"]), (1, 1))
+        self.assertEqual(len(list((app.DATA / "backups").glob("*.before-workspace.db"))), 1)
 
     def test_real_process_exit_during_write_resumes_from_durable_queue(self):
         for i in range(3):
