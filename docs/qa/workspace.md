@@ -13,13 +13,16 @@
 | Tệp và quyền đọc | Tắt tự nhập, thay tệp sau khi xem, đổi tên, cùng tên khác nội dung, di chuyển và xóa trong Elecare. Thử đường dẫn từ web và liên kết ra ngoài thư mục. | Chặn lựa chọn cũ, nhận nội dung mới, không nhập lại ảnh đã chuyển hoặc xóa trong cùng thư mục. Bỏ qua liên kết ra ngoài. |
 | Trình duyệt | Chromium 156 ở 1340 × 900 và 360 × 800. Tạo và lọc hồ sơ, quét 50 tệp, mở và duyệt hai PDF, mở bản xem trước. | Đúng kỳ, lần và mã phiếu. Tủ 3 báo thiếu 08C, 08D đã xác nhận không có nên không tính thiếu. Không tràn ngang ở các màn hình đã kiểm tra. |
 | Duyệt và hoàn tác | Gắn 08C và 12A vào một ảnh, đổi nhãn lô hai ảnh, hoàn tác, thử hoàn tác sau chỉnh sửa mới. | Cùng một ID ảnh, chặn duyệt góc tủ chưa gán tủ. Không ghi đè thay đổi mới. |
-| Học từ nhãn | Lưu nháp, duyệt không đổi nhãn, duyệt lại, sửa nháp, thay mẫu, bỏ duyệt. So sánh gợi ý ở hồ sơ độc lập. | Nháp mới không tạo mẫu. Tối đa một mẫu mỗi ảnh. Gợi ý dùng mẫu đã duyệt cho đến khi thay hoặc bỏ duyệt. Bộ minh họa và biên bản không tạo mẫu. |
+| Học từ nhãn | Duyệt ảnh ở Chuẩn bị gửi, xác nhận riêng 08 và 08C từ menu, gỡ mẫu và bỏ duyệt. Kiểm tra yêu cầu cũ, nhãn chưa duyệt, ảnh minh họa và biên bản. | Duyệt hồ sơ giữ 0 mẫu, xác nhận tạo 1 mẫu. Chọn lại không nhân đôi. Gỡ mẫu vẫn giữ duyệt hồ sơ. Bỏ duyệt loại mẫu khỏi gợi ý. |
+| Phiên bản nhãn | Sửa nháp rồi duyệt 07A khi mẫu 08C còn hoạt động. Đối chiếu gợi ý ở hồ sơ khác. | Gợi ý vẫn là 08C cho đến khi người dùng xác nhận thay mẫu bằng 07A. Chỉ có một mẫu hoạt động. |
+| Thư viện thử từ PR #14 | Tạo hồ sơ bằng commit `1f51d47`, duyệt ảnh có góc 08C ở tủ 3, nâng cấp. Kiểm thử thêm hoàn tác lô cũ sau nâng cấp. | Giữ nhãn và duyệt hồ sơ. Mẫu tự tạo được cách ly. Hoàn tác không kích hoạt lại mẫu. |
 | Note | Tạo mẫu riêng, xem trước, thêm, thay, gỡ lớp, hoàn tác, kiểm tra ZIP, EXIF và bản gốc HEIC. Dán ảnh vào vùng tạm, chọn đích và lưu. | Lớp bổ sung tách khỏi chữ gốc. Số ảnh chỉ tăng sau khi xác nhận nhập. Tệp gốc và thời điểm chụp giữ nguyên. |
 | Hồi quy | Thay vùng OCR khi đang đọc và thao tác cảm ứng ở 320 × 690, 360 × 800, 414 × 896, 896 × 414. | Qua cả bốn kích thước trong Chromium giả lập cảm ứng. |
 | Nâng cấp | Tạo album và mẫu nháp bằng mã nguồn 1.2.1 ở commit `7d6d15d`. Nâng cấp, ánh xạ album, chép bản sao trước nâng cấp sang thư mục mới, mở lại bằng 1.2.1. | Giữ ID và ảnh gốc. Mẫu cũ được cách ly. SQLite toàn vẹn, mở lại được ảnh và mẫu trên bản cũ. |
-| Đóng gói | Build Vite, chạy `build_release.py` và `manager.py verify` trên bản sao riêng. Kiểm tra gói cài bằng uv ở chế độ dự tính cho CPython 3.12 Windows x64. | Qua kiểm tra 20 tệp trong manifest, ZIP, bộ minh họa và OCR. Có gói nhị phân phù hợp cho 25 thư viện. Chưa cài trực tiếp trên Windows. |
+| Đóng gói | Chạy `build_release.py` trên bản sao riêng. Dùng `manager.unpack` của 1.2.1 đọc gói thử cục bộ, đối chiếu nội dung ZIP với bản build rồi chạy `manager.py verify` trong thư mục đã giải nén. | Đủ 20 tệp theo manifest gồm `review.py` và `inbox.py`. Kiểm tra SHA-256, ZIP, bộ minh họa và OCR đều đạt. Chưa chạy trình cập nhật trực tiếp trên Windows. |
+| Đối chiếu nguồn | Khởi động ứng dụng từ gói thử hai lần với thư mục cục bộ. So sánh 50 tệp với mã SHA-256 lưu riêng. Thay thử dữ liệu trên hai bản sao độc lập của nguồn và SQLite. | Tệp gốc trong SQLite và thư mục nhận đều khớp. Công cụ phát hiện được cả hai trường hợp sai nội dung. |
 
-Tổng kết gồm 37 kiểm thử Python đạt, hai kịch bản Chromium đạt. Vite cảnh báo về chỉ thị `use client` của lucide-react khi đóng gói. Build hoàn tất. Kịch bản trình duyệt hồ sơ không ghi nhận yêu cầu HTTP bên ngoài máy chủ thử nghiệm. Mã nhập và duyệt không có lệnh gửi VOMS hay Hoàn công. Cơ chế kiểm tra cập nhật GitHub của bộ cài vẫn độc lập.
+Tổng kết gồm 40 kiểm thử Python đạt và hai kịch bản Chromium đạt trên Linux. Vite cảnh báo về chỉ thị `use client` của lucide-react khi đóng gói. Build hoàn tất. Kịch bản trình duyệt hồ sơ không ghi nhận yêu cầu HTTP bên ngoài máy chủ thử nghiệm. Quá trình nhập và duyệt chỉ xem trước cục bộ, chưa gửi VOMS hay thực hiện Hoàn công. Cơ chế kiểm tra cập nhật GitHub của bộ cài vẫn độc lập.
 
 ## Chạy lại
 
@@ -35,14 +38,29 @@ python tests/qa_workspace.py
 ## Dữ liệu và khôi phục
 
 - Khi mở SQLite cũ lần đầu, ứng dụng dùng SQLite Backup API, kiểm tra toàn vẹn rồi lưu `data/backups/*.before-workspace.db` trước khi thay đổi cấu trúc. Cần đủ dung lượng cho một bản sao đầy đủ. Thư mục dữ liệu có thể được đặt riêng bằng `ELECARE_DATA`.
-- Bản 1.2.1 chưa lưu chứng cứ về phiên bản nhãn đã dùng để học. Lần nâng cấp đầu chuyển toàn bộ mẫu cũ sang `unverified_examples`. Nhãn người dùng vẫn được giữ. Chỉ duyệt lại mới đưa mẫu hợp lệ về bảng `corrections`. Gợi ý tự động từ mẫu cũ trên ảnh chưa từng sửa được lưu riêng để đối chiếu.
-- Lúc chuẩn bị hồ sơ, ứng dụng đọc trực tiếp mẫu hiện hành từ SQLite. Bản nháp và nhãn đã duyệt lưu riêng. Đổi nhãn đã duyệt thay mẫu trong cùng giao dịch. Bỏ duyệt xóa mẫu. Gợi ý của kho theo kỳ chỉ nằm trong phiên xem, được tính lại sau thay đổi phiên bản ảnh. Nếu có nhiều cửa sổ, mở lại bước chuẩn bị để cập nhật gợi ý ở cửa sổ khác.
+- Các phiên bản 1.2.1 và bản thử đầu của PR #14 chưa tách xác nhận mẫu khỏi thao tác lưu hoặc duyệt nhãn. Khi nâng cấp lên cấu trúc SQLite 3, ứng dụng chuyển các mẫu đó sang `unverified_examples`. Ảnh gốc, nhãn người dùng và trạng thái duyệt hồ sơ được giữ lại. Hoàn tác lô cũ không phục hồi quyền học.
+- Chỉ nút xác nhận trong **Thêm mẫu huấn luyện** mới thêm hoặc thay một mẫu trong `corrections`. Nhãn trong mẫu có thể là một phần nhãn hồ sơ đã duyệt. Yêu cầu từ phiên bản ảnh cũ bị từ chối. Gợi ý được tính từ các mẫu hiện hành khi mở bước chuẩn bị, rồi tính lại khi phiên bản ảnh thay đổi. Nếu mở nhiều cửa sổ, mở lại bước chuẩn bị ở cửa sổ khác để cập nhật gợi ý.
 - Để quay lại, dừng máy chủ và giữ nguyên một bản sao toàn bộ thư mục dữ liệu hiện tại. Tạo thư mục trống trên ổ cục bộ. Chép bản sao trước nâng cấp vào đó với tên `elecare.db`. Không chép kèm tệp WAL hoặc SHM từ cơ sở dữ liệu khác. Chạy bản cũ với `ELECARE_DATA` trỏ đến thư mục vừa tạo, kiểm tra các album, ảnh, ghi chú và trạng thái duyệt. Các chỉnh sửa sau thời điểm sao lưu chỉ nằm trong thư viện mới.
 
-## Cần nghiệm thu trên Windows
+## Cần nghiệm thu trên Windows với Drive Stream
 
-1. Dùng Google Drive for desktop ở chế độ Stream với thư mục thử riêng. Dùng hộp chọn gốc trên máy Windows và bảo đảm SQLite nằm ngoài Drive. Tạo hồ sơ thử có ba tủ, tắt máy rồi thêm 48 ảnh và hai PDF vào nguồn từ thiết bị khác.
-2. Mở lại máy, để ứng dụng tự quét. Ngắt mạng giữa khi tải tệp chỉ có trên đám mây, kết nối lại và kiểm tra sau khi mở lại Elecare. So khớp số lượng, nội dung, EXIF, PDF nhiều trang và trạng thái từng tệp, kể cả lúc Drive đang khởi động.
-3. Kiểm tra hộp chọn, ảnh HEIC, trình xem PDF, giao diện hẹp và rộng trên Windows. Thử thêm tệp sau khi ứng dụng đã mở để kiểm tra quét định kỳ trên ổ Stream. Xác nhận Drive giữ nguyên mọi tệp và không có yêu cầu gửi VOMS.
+Dùng thư viện thử mới và một thư mục Google Drive for desktop riêng. Giữ SQLite trên ổ cục bộ ngoài Drive. Các lệnh CMD dưới đây chạy trong thư mục mã nguồn đã cài thư viện. Thay ổ và đường dẫn cho đúng máy thử.
 
-Quy ước hiện dùng là các góc 08, 10 và 13A được kiểm theo từng tủ. Các góc khác nằm ở cấp trạm. Người duyệt xác nhận từng thiết bị và đánh giá nội dung bằng chứng. Đây là bản xem trước cục bộ. Tích hợp VOMS thuộc giai đoạn 2. Ứng dụng iPhone thuộc giai đoạn 3.
+1. Tạo bộ giả bằng lệnh dưới đây. Thư mục đích phải chưa tồn tại để tránh ghi đè. Giữ tệp `sha256.json` ở máy cục bộ để đối chiếu.
+
+```bat
+.venv\Scripts\python.exe tests\qa_drive.py create "%TEMP%\Elecare-Fixture"
+```
+
+2. Mở ứng dụng với thư viện thử. Tạo hồ sơ BSS `B.HCM00001`, kỳ 12/2026–01/2027, lần 1, ba tủ. Dùng hộp chọn thư mục để chọn riêng `G:\Elecare-Test` ở chế độ Stream. Bật tự nhập.
+3. Tắt máy thử. Từ thiết bị khác, chép thư mục con `B.HCM00001_2026-12_2027-01_L1` vừa tạo vào thư mục nhận. Mở lại máy, thử ngắt mạng trong lúc tải tệp chỉ có trên đám mây. Sau khi nối lại, kiểm tra tải tiếp và quét lại. Kiểm tra cả trường hợp Drive khởi động sau Elecare.
+4. Kiểm tra hai PDF hai trang có thể mở, 48 ảnh đúng lần bảo dưỡng và không có tệp trùng. Mở lại ứng dụng lần nữa. Dừng máy chủ trước khi so sánh kho thử với nguồn bằng lệnh chỉ đọc dưới đây.
+
+```bat
+.venv\Scripts\python.exe tests\qa_drive.py check "%TEMP%\Elecare-Fixture" "G:\Elecare-Test" "C:\Elecare-Test\data\elecare.db"
+```
+
+5. Thử thêm HEIC có EXIF sau khi đã đối chiếu bộ 50 tệp. Kiểm tra quét mỗi phút, giao diện rộng và hẹp. Xác nhận các tệp trên Drive được giữ nguyên và chưa có thao tác VOMS.
+6. Khi nghiệm thu Drive và sao lưu trên Windows đạt, mới tăng phiên bản và đóng gói phát hành. Kiểm tra lại manifest, ZIP và OCR. Thử đường cập nhật từ 1.2.1 trên bản sao thư viện Windows trước khi mở kênh cập nhật. Gói thử trên Linux không thay đổi phiên bản hay tag.
+
+Quy ước hiện dùng là các góc 08, 10 và 13A được kiểm theo từng tủ. Các góc khác nằm ở cấp trạm. Người duyệt xác nhận từng thiết bị và đánh giá nội dung bằng chứng. Tích hợp VOMS thuộc giai đoạn 2. Ứng dụng iPhone thuộc giai đoạn 3.

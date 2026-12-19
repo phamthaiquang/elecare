@@ -262,7 +262,7 @@ class LibraryTests(unittest.TestCase):
                 rows = csv.DictReader(StringIO(archive.read(name).decode("utf-8-sig")))
                 self.assertEqual([row["ID ảnh"] for row in rows], [first["id"]])
 
-    def test_label_correction_survives_reopen_and_guides_another_import(self):
+    def test_explicit_training_survives_reopen_and_guides_another_import(self):
         image = cabinet()
         photo = self.upload(image)
         category = "08" if photo["categories"] != ["08"] else "07"
@@ -270,6 +270,17 @@ class LibraryTests(unittest.TestCase):
             categories=[category], angles=[category + "A"], approved=True, version=photo["version"]
         )
         updated = app.labels(photo["id"], labels)
+        self.assertFalse(updated.get("trainingSample"))
+        self.assertEqual(app.library(self.station)["trainingCount"], 0)
+        updated = app.review.training(
+            photo["id"],
+            app.review.TrainingChoice(
+                version=updated["version"],
+                action="confirm",
+                categories=labels.categories,
+                angles=labels.angles,
+            ),
+        )
         self.assertTrue(updated["trainingSample"])
         app.initialize()
         self.assertEqual(app.library(self.station)["trainingCount"], 1)

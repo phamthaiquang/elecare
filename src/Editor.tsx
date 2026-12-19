@@ -9,6 +9,7 @@ import {
   CircleCheck,
   Download,
   Focus,
+  GraduationCap,
   Hand,
   ImagePlus,
   Maximize,
@@ -29,6 +30,7 @@ import './editor.css'
 type Tab = 'classify' | 'note'
 type EditorProps = {
   photo: Photo
+  trainable?: string[]
   cabinets: number
   onLayer: (remove: boolean) => void
   categories: Category[]
@@ -300,8 +302,112 @@ function Classification({
 
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((item) => b.includes(item))
 
+function TrainingPanel({
+  photo,
+  categories,
+  trainable,
+  changed,
+  save,
+}: {
+  photo: Photo
+  categories: Category[]
+  trainable: string[]
+  changed: boolean
+  save: (selection: Selection | null) => void
+}) {
+  const approved = photo.approvedLabels
+  const active = photo.trainingLabels
+  const allowed = categories.filter((c) => trainable.includes(c.id) && approved?.categories.includes(c.id))
+  const [chosen, setChosen] = useState<Selection>(() => ({
+    categories: active?.categories.filter((id) => allowed.some((c) => c.id === id)) ?? [],
+    angles: active?.angles.filter((id) => approved?.angles.includes(id)) ?? [],
+  }))
+  const same =
+    !!active && sameSet(chosen.categories, active.categories) && sameSet(chosen.angles, active.angles)
+  return (
+    <section className="training-panel" aria-label="Mẫu huấn luyện">
+      <h3>
+        <GraduationCap />
+        Mẫu huấn luyện
+      </h3>
+      {active && (
+        <p>
+          AI đang dùng hạng mục {active.categories.join(', ')}
+          {active.angles.length > 0 ? ' · Góc ' + active.angles.join(', ') : ''}.
+        </p>
+      )}
+      {changed || !photo.approved || !approved ? (
+        <p>Duyệt nhãn cho hồ sơ trước khi chọn nhãn để AI học.</p>
+      ) : !allowed.length ? (
+        <p>Biên bản không dùng để huấn luyện.</p>
+      ) : (
+        <>
+          <p>Chỉ các nhãn bạn chọn bên dưới được dùng để học từ ảnh gốc.</p>
+          {allowed.map((c) => {
+            const selected = chosen.categories.includes(c.id)
+            return (
+              <div key={c.id}>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={selected}
+                    onChange={() =>
+                      setChosen(
+                        selected
+                          ? {
+                              categories: chosen.categories.filter((id) => id !== c.id),
+                              angles: chosen.angles.filter((id) => !id.startsWith(c.id)),
+                            }
+                          : { ...chosen, categories: [...chosen.categories, c.id] },
+                      )
+                    }
+                  />
+                  {c.id} · {c.name}
+                </label>
+                {c.angles
+                  .filter((a) => approved.angles.includes(a.id))
+                  .map((a) => (
+                    <label className="training-angle" key={a.id}>
+                      <input
+                        type="checkbox"
+                        disabled={!selected}
+                        checked={chosen.angles.includes(a.id)}
+                        onChange={(e) =>
+                          setChosen({
+                            ...chosen,
+                            angles: e.target.checked
+                              ? [...chosen.angles, a.id]
+                              : chosen.angles.filter((id) => id !== a.id),
+                          })
+                        }
+                      />
+                      {a.id} · {a.name}
+                    </label>
+                  ))}
+              </div>
+            )
+          })}
+          <button
+            className="btn primary"
+            disabled={!chosen.categories.length || same}
+            onClick={() => save(chosen)}
+          >
+            {same ? 'Đã xác nhận mẫu' : active ? 'Xác nhận thay mẫu' : 'Xác nhận mẫu huấn luyện'}
+          </button>
+        </>
+      )}
+      {active && (
+        <button className="btn" disabled={changed} onClick={() => save(null)}>
+          Gỡ mẫu khỏi AI
+        </button>
+      )}
+    </section>
+  )
+}
+
 export default function Editor({
   photo,
+  trainable,
   cabinets,
   onLayer,
   categories,
@@ -430,11 +536,21 @@ export default function Editor({
         revoke
           ? 'Đã bỏ duyệt và loại mẫu khỏi gợi ý.'
           : approved
-            ? updated.trainingSample
-              ? 'Đã duyệt và cập nhật mẫu học.'
-              : 'Đã duyệt nhãn.'
-            : 'Đã lưu nháp. Mẫu học không thay đổi.',
+            ? 'Đã duyệt nhãn cho hồ sơ. Mẫu huấn luyện không thay đổi.'
+            : 'Đã lưu nháp. Mẫu huấn luyện không thay đổi.',
       )
+    })
+  }
+
+  function saveTraining(labels: Selection | null) {
+    run(async () => {
+      const updated = await api<Photo>(endpoint + '/training', {
+        version,
+        action: labels ? 'confirm' : 'remove',
+        ...labels,
+      })
+      onUpdate(updated)
+      notify(labels ? 'Đã xác nhận mẫu huấn luyện.' : 'Đã gỡ mẫu. Trạng thái duyệt hồ sơ được giữ nguyên.')
     })
   }
 
@@ -619,10 +735,22 @@ export default function Editor({
                 )}
                 {photo.approvedLabels && !photo.approved && (
                   <p>
-                    Đang sửa bản nháp. Mẫu đã duyệt trước đó · {photo.approvedLabels.categories.join(', ')}{' '}
-                    {photo.approvedLabels.angles.join(', ')}
+                    Đang sửa bản nháp. Nhãn hồ sơ đã duyệt trước đó ·{' '}
+                    {photo.approvedLabels.categories.join(', ')} {photo.approvedLabels.angles.join(', ')}
                   </p>
                 )}
+                {trainable ? (
+                  <TrainingPanel
+                    key={photo.version}
+                    photo={photo}
+                    categories={categories}
+                    trainable={trainable}
+                    changed={changed}
+                    save={saveTraining}
+                  />
+                ) : photo.trainingSample ? (
+                  <p>Ảnh đang có mẫu huấn luyện riêng. Bỏ duyệt sẽ gỡ mẫu khỏi AI.</p>
+                ) : null}
                 <Classification
                   photo={photo}
                   categories={categories}

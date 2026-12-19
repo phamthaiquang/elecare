@@ -4,24 +4,9 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from PIL import Image
 from playwright.sync_api import expect, sync_playwright
 from qa_browser import button, demo
-
-
-def fixture(root):
-    path = root / "B.HCM00001_2026-12_2027-01_L1"
-    path.mkdir()
-    for i in range(48):
-        Image.new("RGB", (640, 480), (20 + i * 3, 140, 185)).save(path / f"photo{i:02}.png")
-    for name, tone in (("BBBD", 180), ("BBKK", 200)):
-        Image.new("RGB", (400, 580), (tone, 235, 250)).save(
-            path / (name + ".pdf"),
-            "PDF",
-            save_all=True,
-            append_images=[Image.new("RGB", (400, 580), "white")],
-        )
-    return path
+from qa_drive import fixture
 
 
 def capture(page, name):
@@ -123,11 +108,8 @@ def exercise(page, url, root):
     button(page, "Hoàn tác lô đổi hạng mục").click()
     expect(page.locator(".undo")).to_have_count(0)
     assert not library()["photos"][0]["categories"]
-    button(nav, "Kho hồ sơ").click()
-    button(desk, "Menu " + caption).press("Enter")
-    button(sheet, "Thêm mẫu huấn luyện").click()
-    expect(page.locator("main")).to_contain_text("Mở từng ảnh để đối chiếu", timeout=120000)
-    assert library()["trainingCount"] == 0
+    button(panel, "Chuẩn bị gửi").click()
+    expect(page.locator("main")).to_contain_text("Ảnh chờ duyệt và chưa có góc", timeout=120000)
     button(page, "Mở photo00.png").click()
     editor = page.locator(".editor")
     editor.get_by_label("Tủ của ảnh").select_option("3")
@@ -138,7 +120,40 @@ def exercise(page, url, root):
     expect(editor).to_contain_text("Đã lưu nháp")
     assert library()["trainingCount"] == 0
     editor.locator("button.primary").filter(has_text="Duyệt nhãn").click()
-    expect(editor).to_contain_text("Đã duyệt và cập nhật mẫu học")
+    expect(editor).to_contain_text("Đã duyệt nhãn cho hồ sơ")
+    expect(editor.locator(".training-panel")).to_have_count(0)
+    info = library()
+    assert info["photos"][0]["approved"] and info["trainingCount"] == 0
+    button(editor, "Đóng trình chỉnh sửa").click()
+    expect(panel.locator(".desk-notice")).to_contain_text("1 ảnh và 2 PDF đã duyệt")
+    expect(panel.locator(".desk-notice")).not_to_contain_text("Tủ 3 · 08C")
+    button(nav, "Kho hồ sơ").click()
+    button(desk, "Menu " + caption).press("Enter")
+    button(sheet, "Thêm mẫu huấn luyện").click()
+    expect(page.locator("main")).to_contain_text("Mở từng ảnh đã duyệt", timeout=120000)
+    assert library()["trainingCount"] == 0
+    button(page, "Mở photo00.png").click()
+    training = editor.locator(".training-panel")
+    confirm = button(training, "Xác nhận mẫu huấn luyện")
+    expect(confirm).to_be_disabled()
+    training.locator("label").filter(has_text="08 ·").locator("input").check()
+    training.locator("label").filter(has_text="08C ·").locator("input").check()
+    page.set_viewport_size({"width": 360, "height": 800})
+    confirm.scroll_into_view_if_needed()
+    capture(page, "training")
+    assert editor.evaluate("el=>el.scrollWidth<=el.clientWidth")
+    confirm.click()
+    expect(button(training, "Đã xác nhận mẫu")).to_be_disabled()
+    assert library()["trainingCount"] == 1
+    assert library()["photos"][0]["trainingLabels"] == {"categories": ["08"], "angles": ["08C"]}
+    button(training, "Gỡ mẫu khỏi AI").click()
+    expect(editor).to_contain_text("Đã gỡ mẫu")
+    info = library()
+    assert info["trainingCount"] == 0 and info["photos"][0]["approved"]
+    page.set_viewport_size({"width": 1340, "height": 900})
+    training.locator("label").filter(has_text="08 ·").locator("input").check()
+    confirm.click()
+    expect(button(training, "Đã xác nhận mẫu")).to_be_disabled()
     assert library()["trainingCount"] == 1
     button(editor, "Bỏ duyệt").click()
     expect(editor).to_contain_text("Đã bỏ duyệt")
