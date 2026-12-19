@@ -321,6 +321,21 @@ body:has(.editor[open]) {
   background: white;
   box-shadow: 0 1px 3px #10261c20;
 }
+.editor-ink button {
+  flex: 1;
+}
+.editor-scroll .editor-warnings {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.5;
+  background: #fff7e7;
+  color: #8b4d0b;
+}
+.editor-warnings li {
+  margin-left: 16px;
+}
 .editor-note-preview {
   padding: 10px;
   max-height: 145px;
@@ -338,6 +353,12 @@ body:has(.editor[open]) {
   padding: 4px 6px;
   border-radius: 4px;
   max-width: 100%;
+}
+.editor-note-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: 125px;
+  margin-left: auto;
 }
 .editor-note-preview .with-background {
   background: #000a;

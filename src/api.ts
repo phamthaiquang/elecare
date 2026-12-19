@@ -1,7 +1,14 @@
 export type Box = [number, number, number, number]
 export type Angle = { id: string; name: string }
 export type Category = Angle & { guide: string; angles: Angle[] }
-export type Station = { id: string; name: string; demo: boolean }
+export type Station = {
+  id: string
+  name: string
+  demo: boolean
+  count?: number
+  approvedCount?: number
+  cover?: string | null
+}
 export type Photo = {
   id: string
   name: string
@@ -11,6 +18,9 @@ export type Photo = {
   suggested: string[]
   scores: Record<string, number>
   reason: string
+  learned?: boolean
+  trainingSample?: boolean
+  searchText?: string | null
   hasNote: boolean
   approved: boolean
   edited: boolean
@@ -20,8 +30,19 @@ export type Photo = {
   text: string
   box: Box | null
 }
-export type Note = { id: string; text: string; photo: string | null; name: string; created: string }
+export type Note = {
+  id: string
+  text: string
+  photo: string | null
+  name: string
+  created: string
+  box: Box | null
+  layer: boolean
+  sourceWidth?: number
+  sourceHeight?: number
+}
 export type Library = {
+  trainingCount: number
   stations: Station[]
   station: Station
   photos: Photo[]

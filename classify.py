@@ -1,8 +1,9 @@
-"""Local BSS V03 image scoring, using the supplied bss-t12-v1 model."""
+"""BSS V03 image scoring and local, user-corrected visual examples."""
 
 import csv
 import hashlib
 import json
+import sqlite3
 from pathlib import Path
 
 import numpy as np
@@ -55,12 +56,16 @@ def _load_session() -> ort.InferenceSession:
 
 
 CATEGORIES = _catalogue()
+_ANGLES = {a["id"]: c["id"] for c in CATEGORIES for a in c["angles"]}
 _SESSION = _load_session()
 _LABELS = _MODEL["main"] + _MODEL["angles"]
 _WEIGHTS = np.array([head["w"] for head in _MODEL["heads"]])
 _BIAS = np.array([head["b"] for head in _MODEL["heads"]])
 _BACKGROUND = (124, 116, 104)
 _MASKS = ((0, 0, 0.53, 0.045), (0.52, 0, 1, 0.26), (0, 0.73, 0.58, 1), (0.86, 0.91, 1, 1))
+_BACKBONE = _MODEL["backbone_sha256"]
+_MIN_SIMILARITY = 0.90
+_MIN_LEAD = 0.03
 
 
 def _prepare(image: Image.Image) -> np.ndarray:
@@ -79,10 +84,74 @@ def _prepare(image: Image.Image) -> np.ndarray:
     return array.transpose(2, 0, 1)[None]
 
 
-def _scores(image: Image.Image) -> dict[str, float]:
+def _embedding(image: Image.Image) -> np.ndarray:
     inputs = {_SESSION.get_inputs()[0].name: _prepare(image)}
     embedding = _SESSION.run([_SESSION.get_outputs()[-1].name], inputs)[0].reshape(-1)
     embedding /= max(np.linalg.norm(embedding), 1e-6)
+    return embedding
+
+
+def initialize_learning(db: sqlite3.Connection) -> None:
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS corrections(
+            photo TEXT PRIMARY KEY REFERENCES images(id) ON DELETE CASCADE,
+            backbone TEXT NOT NULL, embedding BLOB NOT NULL, labels TEXT NOT NULL
+        )
+    """)
+
+
+def learning_count(db: sqlite3.Connection) -> int:
+    return db.execute("SELECT COUNT(*) FROM corrections WHERE backbone=?", (_BACKBONE,)).fetchone()[0]
+
+
+def learn(db: sqlite3.Connection, key: str, image: Image.Image, categories, angles) -> bool:
+    """Keep at most one example per original, in the caller's label-save transaction."""
+    # BBKK/BBBD remain manual, even if a similar document is imported later.
+    main = sorted(set(categories).intersection(_MODEL["main"]))
+    if not main:
+        db.execute("DELETE FROM corrections WHERE photo=?", (key,))
+        return False
+
+    row = db.execute(
+        """SELECT c.embedding FROM images i JOIN stations s ON s.id=i.station
+           LEFT JOIN corrections c ON c.photo=i.id AND c.backbone=?
+           WHERE i.id=? AND s.demo=0""",
+        (_BACKBONE, key),
+    ).fetchone()
+    if row is None:
+        return False
+    # The original is immutable. A subsequent label edit only changes its targets.
+    embedding = row[0] if row[0] is not None else _embedding(image).astype("<f4").tobytes()
+    views = sorted({a for a in angles if _ANGLES.get(a) in main})
+    labels = json.dumps({"categories": main, "angles": views})
+    db.execute(
+        """INSERT INTO corrections(photo,backbone,embedding,labels) VALUES (?,?,?,?)
+           ON CONFLICT(photo) DO UPDATE SET backbone=excluded.backbone,
+               embedding=excluded.embedding, labels=excluded.labels""",
+        (key, _BACKBONE, embedding, labels),
+    )
+    return True
+
+
+def _nearest(db: sqlite3.Connection, embedding: np.ndarray) -> dict | None:
+    # Normalized embeddings give cosine similarity. Count only the closest example
+    # per label set, so copied photos cannot outvote a conflicting correction.
+    best = {}
+    rows = db.execute("SELECT embedding, labels FROM corrections WHERE backbone=?", (_BACKBONE,))
+    for data, labels in rows:
+        similarity = float(embedding @ np.frombuffer(data, dtype="<f4"))
+        if similarity >= _MIN_SIMILARITY - _MIN_LEAD:
+            best[labels] = max(similarity, best.get(labels, 0))
+    if not best:
+        return None
+    winner = max(best, key=best.get)
+    score = best.pop(winner)
+    if score < _MIN_SIMILARITY or score - max(best.values(), default=0) < _MIN_LEAD:
+        return None
+    return json.loads(winner)
+
+
+def _scores(embedding: np.ndarray) -> dict[str, float]:
     logits = _WEIGHTS @ embedding + _BIAS
     scores = 1 / (1 + np.exp(-logits))
     return dict(zip(_LABELS, scores.tolist(), strict=True))
@@ -93,9 +162,17 @@ def _prioritize(code: str, scores: dict[str, float]) -> bool:
     return gate is not None and scores[code] >= gate
 
 
-def suggest(image: Image.Image) -> dict:
+def suggest(image: Image.Image, db: sqlite3.Connection | None = None) -> dict:
     """Return independent ranking scores and labels for human review."""
-    scores = _scores(image)
+    embedding = _embedding(image)
+    scores = _scores(embedding)
+    if db is not None and (example := _nearest(db, embedding)):
+        return {
+            **example,
+            "learned": True,
+            "reason": "Gợi ý từ ảnh tương tự bạn đã sửa nhãn. Điểm xếp hạng vẫn do V03 tính.",
+            "scores": scores,
+        }
     categories = [code for code in _MODEL["main"] if scores[code] >= _MODEL["threshold"]]
     angles = [
         code

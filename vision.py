@@ -180,7 +180,7 @@ def detect_overlay(image: Image.Image) -> list[float] | None:
     height = min(round(image.height * scale), 640)
     if height < 140 or image.width < 180:
         return None
-    origin = 300
+    origin = 150
     roi = image.crop((round(origin / scale), 0, image.width, round(height / scale)))
     roi = roi.convert("RGB").resize((1000 - origin, height), Image.Resampling.BILINEAR)
     _, _, stats, _ = cv2.connectedComponentsWithStats(_white_ink(np.asarray(roi)))
@@ -225,48 +225,177 @@ def detect_overlay(image: Image.Image) -> list[float] | None:
                 group.append(row)
         if len(group) < 4 or sum(r[4] for r in group) < 23:
             continue
-        # Leave room for the + sign, which may be smaller than the other GPS glyphs.
-        left = min(r[1] for r in group) - 40
-        top = max(0, first[3] - 12)
+        # The first one or two narrow digits and a GPS sign may fail the
+        # component filter against glare. Include their space in automatic crops.
+        left = max(0, min(r[1] for r in group) - 64)
+        top = max(0, first[3] - 16)
         end = min(1000, max(r[2] for r in group) + 12)
         base = min(height, group[-1][0] + 16)
         return [
             left / 1000,
             top / scale / image.height,
             (end - left) / 1000,
-            (base - top) / scale / image.height,
+            min(base / scale / image.height, 1) - top / scale / image.height,
         ]
     return None
 
 
-def _camera_ink(region, threshold):
-    """Keep small bright features, including GPS signs, digits, and diacritics."""
-    mask = _white_ink(region, threshold)
+def _camera_strokes(region):
+    """Find white letters with repeated baselines, including their adjacent accents."""
+    mask = _white_ink(region, 170)
     _, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
-    widths, heights, areas = stats[:, 2:].T
-    line_height = max(mask.shape) / 8
-    valid = (areas >= 2) & (heights < line_height) & (widths < 2 * line_height)
-    valid[0] = False
-    return valid[labels].astype(np.uint8) * 255
+    _, y, widths, heights, areas = stats.T
+    letters = (heights >= 7) & (widths <= 2 * heights) & (areas >= 9)
+    letters &= (areas < 0.9 * widths * heights) & (widths < mask.shape[1] * 0.22)
+    letters[0] = False
+    if letters.sum() < 4:
+        return None
+    # Count similarly sized glyphs on the same baseline. Avoid mistaking a
+    # few isolated reflections on the equipment for a transferable note.
+    histogram = np.bincount(heights[letters], weights=areas[letters])
+    size = int(np.argmax(np.convolve(histogram, [1, 1, 1], mode="same")))
+    letters &= (heights >= size * 0.55) & (heights <= size * 1.6)
+    bottom = y + heights
+    counts = np.bincount(bottom[letters], minlength=mask.shape[0] + 1)
+    support = np.convolve(counts, np.ones(2 * max(2, size // 6) + 1), mode="same")
+    letters &= support[bottom] >= 3
+    if letters.sum() < 4:
+        return None
+    # Keep dots, degree symbols and Vietnamese diacritics near the main glyphs.
+    nearby = cv2.dilate(letters[labels].astype(np.uint8), np.ones((size + 1, 2 * size + 1), np.uint8))
+    small = (heights < 1.6 * size) & (widths < 2.5 * size) & (areas > 1)
+    small &= (areas < 0.85 * widths * heights) | (widths < 0.5 * size) | (heights < 0.4 * size)
+    small[0] = False
+    # A descender (e.g. Q) can miss the main baseline. If the nearby zone
+    # reaches a letter, keep its whole connected stroke, not just its edge.
+    touches_line = np.bincount(labels[nearby > 0], minlength=len(stats)) > 0
+    ink = (small & touches_line)[labels].astype(np.uint8) * 255
+    if not 0.006 <= np.count_nonzero(ink) / ink.size <= 0.45:
+        return None
+    # A bright saturated texture can pass the luminance filter, but camera
+    # lettering should have a neutral white core even after JPEG compression.
+    if np.mean(np.min(region[ink > 0], axis=1) >= 185) < 0.35:
+        return None
+    return ink, size
+
+
+def _expand(ink, radius):
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * radius + 1,) * 2)
+    return cv2.dilate(ink, kernel)
+
+
+def extract_overlay(image: Image.Image, box) -> Image.Image | None:
+    """Recover white glyphs and dark shadow on a transparent, crop-sized canvas."""
+    region = np.asarray(image.crop(_rect(image, box)).convert("RGB"))
+    strokes = _camera_strokes(region)
+    if strokes is None:
+        return None
+    ink, size = strokes
+    # A bright sign behind a timestamp can pass the contrast threshold.
+    # Require a white core before estimating the opacity of its surrounding edge.
+    minimum = region.min(axis=2)
+    cutoff = min(190, np.percentile(minimum[ink > 0], 75) - 18)
+    core = ((minimum >= cutoff) & (ink > 0)).astype(np.uint8) * 255
+    ink &= _expand(core, max(1, size // 20))
+    halo = _expand(ink, max(2, round(size * 0.18)))
+    # Estimate the background around each stroke, then unmix a white or black
+    # layer. Do not copy any of the source photograph's color into the layer.
+    active = halo > 0
+    background = cv2.inpaint(region, halo, 3, cv2.INPAINT_NS)[active].astype(np.float32)
+    delta = region[active] - background
+
+    def opacity(color):
+        direction = color - background
+        strength = np.sum(delta * direction, axis=1)
+        return np.clip(strength / np.maximum(np.sum(direction**2, axis=1), 400), 0, 1)
+
+    light = opacity(255)
+    dark = opacity(0)
+    edge = _expand(ink, max(1, size // 18))[active]
+    white = (ink[active] > 0) | ((edge > 0) & (light > dark) & (light > 0.08))
+    # Recover white ink across changes in the background, where interpolation
+    # underestimates its opacity. Discard color edges unrelated to the shadow.
+    values = region[active].astype(np.float32)
+    light = np.maximum(light, np.clip((minimum[active].astype(np.float32) - 180) / 60, 0, 1))
+    shadow_error = np.max(np.abs(values - background * (1 - dark[:, None])), axis=1)
+    dark *= np.clip((55 - shadow_error) / 30, 0, 1)
+    white &= (ink[active] > 0) | (minimum[active] > 178)
+    alpha = np.where(white, light, dark)
+    alpha[alpha < 0.05] = 0
+    if np.count_nonzero(alpha > 0.55) < 0.15 * np.count_nonzero(ink):
+        return None
+    rgba = np.zeros((*ink.shape, 4), dtype=np.uint8)
+    rgba[active, :3] = white[:, None] * 255
+    rgba[active, 3] = np.round(alpha * 255).astype(np.uint8)
+    return Image.fromarray(rgba)
+
+
+def apply_overlay(image: Image.Image, layer: Image.Image, box, preserve_aspect=True) -> Image.Image:
+    """Place a saved transparent layer strictly inside the selected destination."""
+    left, top, right, bottom = _rect(image, box)
+    if layer.mode != "RGBA":
+        raise ValueError("Lớp ghi chú cần có nền trong suốt.")
+    width, height = right - left, bottom - top
+    if preserve_aspect:
+        # Anchor to the nearest corner of the photo. The normalized selection
+        # stays fixed, including when the source and destination ratios differ.
+        scale = min(width / layer.width, height / layer.height)
+        width, height = max(1, round(scale * layer.width)), max(1, round(scale * layer.height))
+        if left + right >= image.width:
+            left = right - width
+        if top + bottom >= image.height:
+            top = bottom - height
+    fitted = layer.resize((width, height), Image.Resampling.LANCZOS)
+    result = image.convert("RGB")
+    result.paste(fitted, (left, top), fitted.getchannel("A"))
+    return result
+
+
+def _camera_ocr(region):
+    pixels = np.asarray(region.convert("RGB"))
+    strokes = _camera_strokes(pixels)
+    if strokes is None:
+        return []
+    ink, size = strokes
+    # A border of synthetic whitespace protects a leading digit at the crop
+    # boundary without bringing any pixels outside a manual selection into OCR.
+    gray = cv2.cvtColor(pixels, cv2.COLOR_RGB2GRAY)
+    scale = min(3, max(0.5, 36 / size))
+    best, best_score = [], 0
+    for threshold in (206 if size >= 25 else 170, 170 if size >= 25 else 206):
+        binary = np.where((ink > 0) & (gray >= threshold), 0, 255).astype(np.uint8)
+        if abs(1 - scale) > 0.25:
+            binary = cv2.resize(binary, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+        lines = _ocr_lines(np.pad(binary, 18, constant_values=255), True)
+        for line in lines:
+            # Only close OCR gaps inside a signed decimal coordinate.
+            line.text = re.sub(r"([+-])\s*(\d{1,3})\s*\.\s*(\d{4,})", r"\1\2.\3", line.text)
+        body = "\n".join(line.text for line in lines)
+        fields = [
+            re.search(r"\d{2}[ /.-](?:\d{2}|[a-z]{3})[ /.-]\d{4}.*\d{2}:\d{2}:\d{2}", body, re.IGNORECASE),
+            re.search(r"[+-]\d{2}\.\d{5,}\s*,?\s*[+-]\d{3}\.\d{5,}", body),
+            re.search(r"[a-z]{2,}\d{4,}", body, re.IGNORECASE),
+        ]
+        score = sum(2 * bool(field) for field in fields) + sum(line.confidence for line in lines)
+        if score > best_score:
+            best, best_score = lines, score
+        if all(fields):
+            break
+    return best
 
 
 def recognize(image: Image.Image, box: list[float] | None = None) -> dict:
     """Read a selected area or suggest the most likely overlay on the full photo."""
     manual = box is not None
-    if not manual:
-        detected = detect_overlay(image)
-        if detected:
-            region = image.crop(_rect(image, detected)).convert("RGB")
-            # Smaller photos have more antialiased pixels along each thin stroke.
-            threshold = 170 if image.width < 900 else 206
-            ink = _camera_ink(np.asarray(region), threshold)
-            lines = _ocr_lines(255 - ink, True)
-            if len(lines) >= 3:
-                return {
-                    "text": "\n".join(line.text for line in lines),
-                    "box": detected,
-                    "confidence": round(sum(line.confidence for line in lines) / len(lines), 3),
-                }
+    selected = box if manual else detect_overlay(image)
+    if selected is not None:
+        lines = _camera_ocr(image.crop(_rect(image, selected)))
+        if lines and (manual or len(lines) >= 3):
+            return {
+                "text": "\n".join(line.text for line in lines),
+                "box": selected,
+                "confidence": round(sum(line.confidence for line in lines) / len(lines), 3),
+            }
     source = image.crop(_rect(image, box)) if manual else image
     longest = max(source.size)
     target = 600 if manual else 1024
@@ -344,11 +473,10 @@ def erase(image: Image.Image, box, mode="text") -> Image.Image:
     target = np.s_[top - y : bottom - y, left - x : right - x]
     if mode == "area":
         mask[target] = 255
-    elif box[2] >= 0.25 and box[1] < 0.16 and box[0] + box[2] > 0.86 and detect_overlay(image):
+    elif (strokes := _camera_strokes(pixels[target])) is not None:
         # Include the shadow and thin outline of the white camera overlay.
-        radius = max(2, round(image.width * 0.0045))
-        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * radius + 1,) * 2)
-        mask[target] = cv2.dilate(_camera_ink(pixels[target], 170), kernel)
+        ink, size = strokes
+        mask[target] = _expand(ink, max(2, round(size * 0.18)))
     else:
         mask[target] = _ink_mask(pixels[target])
     if not mask.any():

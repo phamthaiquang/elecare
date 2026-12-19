@@ -17,12 +17,19 @@ os.environ.setdefault("OMP_THREAD_LIMIT", "1")
 from fastapi import FastAPI, HTTPException, Response, UploadFile
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
-from classify import CATEGORIES, suggest
+from classify import CATEGORIES, initialize_learning, learn, learning_count, suggest
 from export import archive, notes_csv
 from updates import router as update_router
-from vision import detect_overlay, erase, recognize, stamp
+from vision import (
+    apply_overlay,
+    detect_overlay,
+    erase,
+    extract_overlay,
+    recognize,
+    stamp,
+)
 
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.getenv("ELECARE_DATA", ROOT / "data"))
@@ -67,6 +74,23 @@ def initialize():
                 text TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP,
                 UNIQUE(photo, text)
             );
+            CREATE TABLE IF NOT EXISTS note_sources(
+                note TEXT PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
+                box TEXT, width INTEGER, height INTEGER, layer BLOB
+            );
+            CREATE TABLE IF NOT EXISTS search_index(
+                photo TEXT PRIMARY KEY REFERENCES images(id) ON DELETE CASCADE, text TEXT NOT NULL
+            );
+        """)
+        initialize_learning(db)
+        # Recover the last known crop for notes saved by 1.1.x. Never use an
+        # unrelated crop from a later edit on the same photo.
+        db.execute("""
+            INSERT OR IGNORE INTO note_sources(note, box, width, height)
+            SELECT n.id, json_extract(i.metadata,'$.box'), json_extract(i.metadata,'$.width'),
+                   json_extract(i.metadata,'$.height')
+              FROM notes n JOIN images i ON i.id=n.photo
+             WHERE n.text=json_extract(i.metadata,'$.text')
         """)
         if db.execute("INSERT OR IGNORE INTO stations VALUES ('demo','Ảnh minh họa BSS',1)").rowcount:
             samples(db)
@@ -109,6 +133,8 @@ def update(db, row, values, content=None, thumb=None):
     )
     if not changed.rowcount:
         raise HTTPException(409, "Ảnh đã thay đổi. Hãy tải lại trang.")
+    if thumb is not None:
+        db.execute("DELETE FROM search_index WHERE photo=?", (row["id"],))
     return photo(find(db, row["id"]))
 
 
@@ -142,7 +168,7 @@ def add_image(db, station, name, content, demo=None):
     if existing:
         return {"photo": photo(existing), "duplicate": True}
     image, mime = decode(content)
-    result = suggest(image)
+    result = suggest(image, db=None if demo else db)
     box = None if demo else detect_overlay(image)
     item = dict(
         name=name,
@@ -171,13 +197,31 @@ def add_image(db, station, name, content, demo=None):
     return {"photo": photo(row), "duplicate": not inserted}
 
 
-def save_note(db, station, item, text):
-    key = uuid4().hex
+NOTE_FIELDS = """
+    SELECT n.*, s.box, s.width AS sourceWidth, s.height AS sourceHeight,
+           (s.layer IS NOT NULL) AS layer
+      FROM notes n LEFT JOIN note_sources s ON n.id=s.note
+"""
+
+
+def note_info(row):
+    return {**row, "box": json.loads(row["box"]) if row["box"] else None, "layer": bool(row["layer"])}
+
+
+def save_note(db, station, item, text, layer=None):
     db.execute(
         "INSERT OR IGNORE INTO notes(id,station,photo,name,text) VALUES (?,?,?,?,?)",
-        (key, station, item["id"], item["name"], text),
+        (uuid4().hex, station, item["id"], item["name"], text),
     )
-    return dict(db.execute("SELECT * FROM notes WHERE photo=? AND text=?", (item["id"], text)).fetchone())
+    key = db.execute("SELECT id FROM notes WHERE photo=? AND text=?", (item["id"], text)).fetchone()[0]
+    db.execute(
+        """INSERT INTO note_sources(note,box,width,height,layer) VALUES(?,?,?,?,?)
+           ON CONFLICT(note) DO UPDATE SET box=excluded.box, width=excluded.width,
+                                          height=excluded.height, layer=excluded.layer
+           WHERE excluded.layer IS NOT NULL OR note_sources.layer IS NULL""",
+        (key, json.dumps(item["box"]), item["width"], item["height"], layer),
+    )
+    return note_info(db.execute(NOTE_FIELDS + " WHERE n.id=?", (key,)).fetchone())
 
 
 def samples(db):
@@ -215,27 +259,42 @@ def get_station(db, key):
 
 def get_notes(db, station):
     return [
-        dict(r) for r in db.execute("SELECT * FROM notes WHERE station=? ORDER BY rowid DESC", (station,))
+        note_info(r) for r in db.execute(NOTE_FIELDS + " WHERE n.station=? ORDER BY n.rowid DESC", (station,))
     ]
 
 
 def get_photos(db, station):
     return [
-        photo(r)
-        for r in db.execute(f"SELECT {FIELDS} FROM images WHERE station=? ORDER BY rowid", (station,))
+        {**photo(r), "searchText": r["searchText"]}
+        for r in db.execute(
+            f"""SELECT {FIELDS}, s.text AS searchText FROM images i
+                LEFT JOIN search_index s ON s.photo=i.id WHERE station=? ORDER BY i.rowid""",
+            (station,),
+        )
     ]
+
+
+def folders(db):
+    rows = db.execute("""
+        SELECT f.*, COUNT(i.id) AS count,
+               COALESCE(SUM(json_extract(i.metadata,'$.approved')),0) AS approvedCount,
+               (SELECT '/api/photos/' || id || '/thumb?v=' || version FROM images
+                  WHERE station=f.id ORDER BY rowid DESC LIMIT 1) AS cover
+          FROM stations f LEFT JOIN images i ON i.station=f.id
+         GROUP BY f.rowid ORDER BY f.rowid DESC
+    """)
+    return [{**row, "demo": bool(row["demo"])} for row in rows]
 
 
 @app.get("/api/library")
 def library(station: str | None = None):
     with connection() as db:
         db.execute("BEGIN")
-        stations = [
-            {**r, "demo": bool(r["demo"])} for r in db.execute("SELECT * FROM stations ORDER BY rowid DESC")
-        ]
+        stations = folders(db)
         current = get_station(db, station or stations[0]["id"])
         return {
             "station": current,
+            "trainingCount": learning_count(db),
             "stations": stations,
             "categories": CATEGORIES,
             "photos": get_photos(db, current["id"]),
@@ -251,21 +310,36 @@ class NewStation(BaseModel):
 def create_station(body: NewStation):
     name = " ".join(body.name.split())
     if not name:
-        raise HTTPException(422, "Nhập mã trạm và kỳ bảo dưỡng.")
+        raise HTTPException(422, "Nhập mã trạm.")
     with connection() as db:
         key = uuid4().hex
         try:
             db.execute("INSERT INTO stations VALUES (?,?,0)", (key, name))
         except sqlite3.IntegrityError as exc:
-            raise HTTPException(409, "Tên bộ ảnh đã tồn tại. Hãy chọn trong danh sách.") from exc
+            raise HTTPException(409, "Tên thư mục đã tồn tại. Hãy chọn trong danh sách.") from exc
         return get_station(db, key)
+
+
+@app.post("/api/stations/{station}/rename")
+def rename(station: str, body: NewStation):
+    name = " ".join(body.name.split())
+    if not name:
+        raise HTTPException(422, "Nhập tên thư mục trạm.")
+    with connection() as db:
+        if get_station(db, station)["demo"]:
+            raise HTTPException(422, "Không thể đổi tên thư mục minh họa.")
+        try:
+            db.execute("UPDATE stations SET name=? WHERE id=?", (name, station))
+        except sqlite3.IntegrityError as exc:
+            raise HTTPException(409, "Tên thư mục đã tồn tại.") from exc
+        return get_station(db, station)
 
 
 @app.post("/api/stations/{station}/upload")
 def upload(station: str, file: UploadFile):
     with WORKERS, connection() as db:
         if get_station(db, station)["demo"]:
-            raise HTTPException(422, "Hãy tạo bộ ảnh riêng cho trạm.")
+            raise HTTPException(422, "Hãy tạo thư mục riêng cho trạm.")
         raw = file.file.read(MAX_SIZE + 1)
         if len(raw) > MAX_SIZE:
             raise HTTPException(413, "Ảnh vượt quá 32 MB.")
@@ -314,12 +388,18 @@ def labels(key: str, body: Labels):
         raise HTTPException(422, "Hạng mục và góc chụp không khớp.")
     if body.approved and not cats:
         raise HTTPException(422, "Chọn hạng mục trước khi duyệt.")
-    with connection() as db:
-        return update(
-            db,
-            find(db, key, body.version),
-            {"categories": sorted(cats), "angles": sorted(angles), "approved": body.approved},
-        )
+    with WORKERS, connection() as db:
+        row = find(db, key, body.version)
+        item = photo(row)
+        values = {"categories": sorted(cats), "angles": sorted(angles), "approved": body.approved}
+        changed = cats != set(item["categories"]) or angles != set(item["angles"])
+        if changed and not get_station(db, item["station"])["demo"]:
+            original = db.execute("SELECT original FROM images WHERE id=?", (key,)).fetchone()
+            if not original:
+                raise HTTPException(409, "Ảnh đã bị xóa.")
+            image, _ = decode(original[0])
+            values["trainingSample"] = learn(db, key, image, sorted(cats), sorted(angles))
+        return update(db, row, values)
 
 
 class Collection(BaseModel):
@@ -337,6 +417,15 @@ class Region(BaseModel):
     version: int
     box: tuple[float, float, float, float] | None = None
 
+    @field_validator("box")
+    @classmethod
+    def validate_box(cls, box):
+        if box is not None:
+            x, y, w, h = box
+            if not (0 <= x < x + w <= 1.00001 and 0 <= y < y + h <= 1.00001):
+                raise HTTPException(422, "Vùng note phải nằm trong ảnh.")
+        return box
+
 
 @app.post("/api/photos/{key}/ocr")
 def ocr(key: str, body: Region):
@@ -351,7 +440,32 @@ def ocr(key: str, body: Region):
             raise HTTPException(422, "Không đọc được chữ. Hãy khoanh vùng nhỏ hơn và thử lại.") from exc
 
 
+@app.post("/api/photos/{key}/index")
+def index_photo(key: str, body: Region):
+    # Index on demand, including photos imported before 1.2. Never change
+    # the user's saved text or invalidate an open editor just for a search.
+    with WORKERS, connection() as db:
+        row = find(db, key, body.version, True)
+        cached = db.execute("SELECT text FROM search_index WHERE photo=?", (key,)).fetchone()
+        if cached:
+            return {"text": cached[0]}
+        image, _ = decode(row["content"])
+        try:
+            text = recognize(image, photo(row)["box"])["text"]
+        except (RuntimeError, ValueError, OSError) as exc:
+            raise HTTPException(422, "Không lập được chỉ mục cho ảnh.") from exc
+        db.execute(
+            """INSERT OR IGNORE INTO search_index(photo,text)
+               SELECT id, ? FROM images WHERE id=? AND version=?""",
+            (text, key, body.version),
+        )
+        return {"text": text}
+
+
 class Edit(Region):
+    noteId: str | None = None
+    preserveAspect: bool = True
+    useLayer: bool = False
     action: Literal["erase", "stamp", "reset"]
     text: str = Field(default="", max_length=4000)
     color: str = Field(default="#ffffff", pattern="^#[a-fA-F0-9]{6}$")
@@ -370,10 +484,42 @@ def edit(key: str, body: Edit):
     return render(key, body, False)
 
 
+def stamp_note(db, item, image, body):
+    # Moving a stamped image to the other collection does not erase pixels.
+    stamped = item.get("stamped", item["edited"] and bool(item["text"]))
+    if item["hasNote"] or stamped or detect_overlay(image):
+        raise HTTPException(409, "Ảnh còn note. Hãy xóa note cũ trước khi ghép để tránh chồng chữ.")
+    box, text = body.box, body.text.strip()
+    if body.noteId:
+        source = db.execute(
+            """SELECT n.text, s.box, s.layer FROM notes n LEFT JOIN note_sources s ON s.note=n.id
+               WHERE n.id=? AND n.station=?""",
+            (body.noteId, item["station"]),
+        ).fetchone()
+        if not source:
+            raise HTTPException(409, "Note không còn trong thư mục này. Hãy chọn lại.")
+        if not box and source["box"]:
+            box = json.loads(source["box"])
+        if body.useLayer:
+            if not source["layer"] or (text and text != source["text"]):
+                raise HTTPException(409, "Nội dung đã thay đổi. Hãy chọn chế độ ghép văn bản.")
+            with Image.open(BytesIO(source["layer"])) as layer:
+                return apply_overlay(image, layer, box, body.preserveAspect), box, source["text"]
+        text = text or source["text"]
+    elif body.useLayer:
+        raise HTTPException(422, "Chọn note trong kho để ghép lớp chữ gốc.")
+    return stamp(image, text, box, body.color, body.background, align=body.align), box, text
+
+
 def render(key: str, body: Edit, preview_only: bool):
     with WORKERS, connection() as db:
         row = find(db, key, body.version, body.action != "reset")
-        values = {"edited": body.action != "reset", "approved": False, "box": body.box}
+        values = {
+            "edited": body.action != "reset",
+            "stamped": body.action == "stamp",
+            "approved": False,
+            "box": body.box,
+        }
         if body.action == "reset":
             original = db.execute("SELECT original FROM images WHERE id=?", (key,)).fetchone()
             image, _ = decode(original[0])
@@ -388,9 +534,8 @@ def render(key: str, body: Edit, preview_only: bool):
                 image = erase(image, body.box, body.mode)
                 values.update(hasNote=False, text="")
             else:
-                image = stamp(image, body.text, body.box, body.color, body.background, align=body.align)
-                values["hasNote"] = True
-                values["text"] = body.text.strip()
+                image, box, text = stamp_note(db, photo(row), image, body)
+                values.update(hasNote=True, text=text, box=box)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         if preview_only:
@@ -400,6 +545,7 @@ def render(key: str, body: Edit, preview_only: bool):
 
 
 class NewNote(Region):
+    useLayer: bool = False
     photo: str
     station: str
     text: str = Field(max_length=4000)
@@ -410,12 +556,33 @@ def note(body: NewNote):
     text = body.text.strip()
     if not text:
         raise HTTPException(422, "Nhập nội dung ghi chú.")
-    with connection() as db:
-        row = find(db, body.photo, body.version)
+    with WORKERS, connection() as db:
+        row = find(db, body.photo, body.version, body.useLayer)
         if row["station"] != body.station:
             raise HTTPException(409, "Ảnh và ghi chú khác bộ ảnh.")
-        item = update(db, row, {"text": text, "box": body.box})
-        return {"note": save_note(db, body.station, item, text), "photo": item}
+        layer = None
+        if body.useLayer and body.box:
+            image, _ = decode(row["content"])
+            try:
+                glyphs = extract_overlay(image, body.box)
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
+            if glyphs is not None:
+                layer = encode(glyphs, "PNG")
+        values = {"text": text, "box": body.box}
+        if layer:
+            values["hasNote"] = True
+        item = update(db, row, values)
+        return {"note": save_note(db, body.station, item, text, layer), "photo": item}
+
+
+@app.get("/api/notes/{key}/layer")
+def layer_preview(key: str):
+    with connection() as db:
+        row = db.execute("SELECT layer FROM note_sources WHERE note=?", (key,)).fetchone()
+        if not row or not row[0]:
+            raise HTTPException(404, "Chưa có lớp chữ gốc.")
+        return Response(row[0], media_type="image/png", headers={"Cache-Control": "no-store"})
 
 
 @app.delete("/api/notes/{key}")
@@ -427,6 +594,29 @@ def delete_note(key: str):
 
 class Selection(BaseModel):
     versions: dict[str, int] = Field(min_length=1, max_length=5000)
+
+
+class Move(Selection):
+    target: str
+
+
+@app.post("/api/stations/{station}/move")
+def move(station: str, body: Move):
+    with connection() as db:
+        if station == body.target or get_station(db, station)["demo"] or get_station(db, body.target)["demo"]:
+            raise HTTPException(422, "Hãy chọn hai thư mục trạm khác nhau, ngoài thư mục minh họa.")
+        for key, version in body.versions.items():
+            try:
+                changed = db.execute(
+                    "UPDATE images SET station=?, version=version+1 WHERE id=? AND station=? AND version=?",
+                    (body.target, key, station, version),
+                )
+            except sqlite3.IntegrityError as exc:
+                raise HTTPException(409, "Thư mục đích có ảnh trùng. Chưa chuyển ảnh nào.") from exc
+            if changed.rowcount != 1:
+                raise HTTPException(409, "Danh sách ảnh đã thay đổi. Chưa chuyển ảnh nào.")
+            db.execute("UPDATE notes SET station=? WHERE photo=?", (body.target, key))
+        return {"moved": len(body.versions)}
 
 
 @app.post("/api/stations/{station}/remove")
@@ -449,6 +639,7 @@ def note_export(station: str):
 class Export(BaseModel):
     ids: list[str] | None = None
     original: bool = False
+    approvedOnly: bool = False
 
 
 @app.post("/api/stations/{station}/export")
@@ -463,6 +654,12 @@ def download(station: str, body: Export):
             if len(photos) != len(ids):
                 raise HTTPException(409, "Danh sách ảnh đã thay đổi. Hãy tải lại trang.")
             notes = [n for n in notes if n["photo"] in ids]
+        if body.approvedOnly:
+            photos = [item for item in photos if item["approved"]]
+            ids = {item["id"] for item in photos}
+            notes = [n for n in notes if n["photo"] in ids]
+        if not photos:
+            raise HTTPException(422, "Không có ảnh phù hợp để xuất.")
         return archive(db, info, photos, notes, body.original)
 
 

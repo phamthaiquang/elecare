@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Copy, Eraser, Eye, ImagePlus, Scan, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Copy, Eraser, Eye, ImagePlus, RotateCcw, Scan, X } from 'lucide-react'
 import { api, imageUrl, message } from './api'
 import type { Box, Note, Photo } from './api'
 import { Preview } from './Editor'
+import { defaultStampBox, noteWarnings } from './noteTools'
 import './batch.css'
 
 type BatchProps = {
   action: 'erase' | 'stamp'
   photos: Photo[]
   notes: Note[]
+  onErase?: () => void
   onClose: () => void
   onDone: (photos: Photo[], feedback: string) => void
 }
@@ -50,19 +52,60 @@ function usePreview(id: string, body: string) {
   return result
 }
 
-export default function Batch({ action, photos, notes, onClose, onDone }: BatchProps) {
+export default function Batch(props: BatchProps) {
+  const { action, photos, onClose, onErase } = props
+  const [skipNoted, setSkipNoted] = useState(false)
+  const targets = action === 'stamp' ? photos.filter((p) => !p.hasNote) : photos
+  const blocked = photos.length - targets.length
+  if (blocked && (!skipNoted || !targets.length)) {
+    return (
+      <dialog
+        className="batch-guard"
+        aria-labelledby="batch-warning"
+        ref={(el) => {
+          if (el && !el.open) el.showModal()
+        }}
+        onCancel={onClose}
+      >
+        <h2 id="batch-warning">{blocked} ảnh đã có note</h2>
+        <p>Xóa note hiện tại trước khi ghép để tránh chồng chữ.</p>
+        {onErase && (
+          <button className="btn primary" onClick={onErase}>
+            <Eraser /> Xóa note trên {blocked} ảnh
+          </button>
+        )}
+        {!!targets.length && (
+          <button className="btn" onClick={() => setSkipNoted(true)}>
+            Chỉ ghép {targets.length} ảnh chưa có note
+          </button>
+        )}
+        <button className="btn ghost" onClick={onClose}>
+          Hủy
+        </button>
+      </dialog>
+    )
+  }
+  return <BatchEditor key={action} {...props} photos={targets} />
+}
+
+function BatchEditor({ action, photos, notes, onClose, onDone }: BatchProps) {
   const stamping = action === 'stamp'
   const title = stamping ? 'Ghép note' : 'Xóa note'
   const dialog = useRef<HTMLDialogElement>(null)
   const activeThumb = useRef<HTMLButtonElement>(null)
   const [index, setIndex] = useState(0)
-  const [boxes, setBoxes] = useState<(Box | null)[]>(() =>
-    photos.map((p) => p.box ?? (stamping ? [0.45, 0.02, 0.53, 0.25] : null)),
-  )
+  const [noteId, setNoteId] = useState(notes[0]?.id ?? '')
+  const note = notes.find((n) => n.id === noteId)
+  const [useLayer, setUseLayer] = useState(!!note?.layer)
+  const stampBox = note?.box ?? defaultStampBox
+  const [boxes, setBoxes] = useState<(Box | null)[]>(() => photos.map((p) => (stamping ? stampBox : p.box)))
   const [mode, setMode] = useState('text')
-  const [text, setText] = useState(notes[0]?.text ?? '')
+  const [draft, setDraft] = useState(note?.text ?? '')
+  const text = useLayer && note ? note.text : draft.trim()
+  const warnings = stamping && text ? noteWarnings(text) : []
   const [color, setColor] = useState('#ffffff')
   const [background, setBackground] = useState(false)
+  const [preserveAspect, setPreserveAspect] = useState(true)
   const [align, setAlign] = useState('right')
   const [showPreview, setShowPreview] = useState(false)
   const [progress, setProgress] = useState(0)
@@ -72,10 +115,22 @@ export default function Batch({ action, photos, notes, onClose, onDone }: BatchP
   const photo = photos[index]
   const box = boxes[index]
   const missing = boxes.filter((b) => !b).length
-  const hasText = !stamping || !!text.trim()
+  const hasText = !stamping || (useLayer ? !!note?.layer : !!text)
+
+  function pickNote(id: string) {
+    const source = notes.find((n) => n.id === id)
+    setNoteId(id)
+    setUseLayer(!!source?.layer)
+    setDraft(source?.text ?? '')
+    setBoxes(photos.map(() => source?.box ?? defaultStampBox))
+    setCopied(false)
+    setError('')
+  }
 
   function payload(i: number) {
-    const options = stamping ? { text: text.trim(), color, background, align } : { mode }
+    const options = stamping
+      ? { text, color, background, align, noteId: note?.id ?? null, useLayer, preserveAspect }
+      : { mode }
     return { action, version: photos[i].version, box: boxes[i], ...options }
   }
 
@@ -99,6 +154,12 @@ export default function Batch({ action, photos, notes, onClose, onDone }: BatchP
 
   async function apply() {
     if (busy || missing || !hasText) return
+    if (
+      !useLayer &&
+      warnings.length &&
+      !confirm(warnings.join('\n') + '\n\nBạn đã đối chiếu và muốn dùng nguyên nội dung này?')
+    )
+      return
     setError('')
     const updated: Photo[] = []
     const failures: string[] = []
@@ -191,54 +252,88 @@ export default function Batch({ action, photos, notes, onClose, onDone }: BatchP
               <>
                 <label>
                   Note đã lưu
-                  <select
-                    value={notes.find((n) => n.text === text)?.id ?? ''}
-                    disabled={!notes.length}
-                    onChange={(event) => setText(notes.find((n) => n.id === event.target.value)!.text)}
-                  >
-                    <option value="" disabled>
-                      {notes.length ? 'Chọn note trong kho' : 'Kho note trống'}
-                    </option>
+                  <select value={noteId} onChange={(event) => pickNote(event.target.value)}>
                     {notes.map((n) => (
                       <option key={n.id} value={n.id}>
                         {n.name} · {n.text.slice(0, 55)}
                       </option>
                     ))}
+                    <option value="">Nhập note mới</option>
                   </select>
                 </label>
-                <label>
-                  Nội dung dùng chung
-                  <textarea
-                    rows={6}
-                    value={text}
-                    maxLength={4000}
-                    placeholder="Dán hoặc nhập note…"
-                    onChange={(event) => setText(event.target.value)}
-                  />
-                </label>
-                <div className="batch-row">
-                  <label>
-                    <input type="color" value={color} onChange={(event) => setColor(event.target.value)} />{' '}
-                    Màu chữ
-                  </label>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={background}
-                      onChange={(event) => setBackground(event.target.checked)}
-                    />{' '}
-                    Nền mờ
-                  </label>
-                  <select
-                    aria-label="Căn chữ"
-                    value={align}
-                    onChange={(event) => setAlign(event.target.value)}
-                  >
-                    <option value="right">Căn phải</option>
-                    <option value="left">Căn trái</option>
-                  </select>
-                </div>
-                <p>Kiểm tra ngày giờ, tọa độ và mã trạm trước khi ghép. Note mới sẽ đặt lên ảnh hiện tại.</p>
+                {note?.layer && (
+                  <div className="editor-switch batch-style" role="group" aria-label="Kiểu ghép note">
+                    <button aria-pressed={useLayer} onClick={() => setUseLayer(true)}>
+                      Nét chữ gốc
+                    </button>
+                    <button aria-pressed={!useLayer} onClick={() => setUseLayer(false)}>
+                      Văn bản OCR
+                    </button>
+                  </div>
+                )}
+                {useLayer && (
+                  <div className="editor-row">
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={preserveAspect}
+                        onChange={(e) => setPreserveAspect(e.target.checked)}
+                      />
+                      Giữ tỷ lệ nét chữ trong khung
+                    </label>
+                  </div>
+                )}
+                {useLayer && note ? (
+                  <div className="editor-note-preview">
+                    <img src={'/api/notes/' + note.id + '/layer'} alt="Nét chữ gốc đã tách nền" />
+                  </div>
+                ) : (
+                  <>
+                    <label>
+                      Nội dung dùng chung
+                      <textarea
+                        rows={5}
+                        value={draft}
+                        maxLength={4000}
+                        placeholder="Dán hoặc nhập note…"
+                        onChange={(event) => setDraft(event.target.value)}
+                      />
+                    </label>
+                    <div className="batch-row">
+                      <label>
+                        <input
+                          type="color"
+                          value={color}
+                          onChange={(event) => setColor(event.target.value)}
+                        />
+                        Màu chữ
+                      </label>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={background}
+                          onChange={(event) => setBackground(event.target.checked)}
+                        />
+                        Nền mờ
+                      </label>
+                      <select
+                        aria-label="Căn chữ"
+                        value={align}
+                        onChange={(event) => setAlign(event.target.value)}
+                      >
+                        <option value="right">Căn phải</option>
+                        <option value="left">Căn trái</option>
+                      </select>
+                    </div>
+                  </>
+                )}
+                {warnings.length ? (
+                  <p className="batch-caution" role="status">
+                    {warnings.join(' ')}
+                  </p>
+                ) : (
+                  <p>Kiểm tra ngày giờ, tọa độ và mã trạm trước khi ghép.</p>
+                )}
               </>
             ) : (
               <>
@@ -256,6 +351,12 @@ export default function Batch({ action, photos, notes, onClose, onDone }: BatchP
               <Scan /> Vùng {stamping ? 'ghép' : 'xóa'} note
             </h3>
             <p>Kéo trên ảnh để vẽ khung mới. Kéo bên trong khung để di chuyển.</p>
+            {stamping && (
+              <button className="btn small" onClick={() => select(stampBox)}>
+                <RotateCcw />
+                {note?.box ? 'Khôi phục vị trí và cỡ note gốc' : 'Đặt lại vùng mặc định'}
+              </button>
+            )}
             {photos.length > 1 && (
               <button
                 className="btn small"

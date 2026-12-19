@@ -45,13 +45,28 @@ Từ checkout đã cài thư viện, tăng phiên bản trong `package.json` và
 
 Commit mã nguồn cùng hai tệp phát hành, sau đó gắn tag `vX.Y.Z` khớp với phiên bản vừa tạo. Đẩy tag cùng commit lên `main` bằng `git push --atomic origin HEAD:main refs/tags/vX.Y.Z`. Trình cài đọc `release.json` trên `main` và tải mã nguồn chính xác theo tag. Luôn tạo tag mới cho mỗi bản phát hành.
 
-## Dùng ảnh của bạn
+## Quản lý ảnh theo trạm
 
-1. Chọn **Tải ảnh lên** để nhập ảnh JPG, PNG, WebP, thư mục hoặc ZIP. Có thể kéo thả hoặc dán ảnh bằng Ctrl+V. Đặt tên bộ ảnh theo mã trạm và kỳ bảo dưỡng. Mỗi ảnh tối đa 32 MB và 40 megapixel. Ảnh trùng nội dung trong cùng bộ được bỏ qua.
-2. Chọn ô ở góc trái của một ảnh, bấm **Lấy note**. Kiểm tra giờ, tọa độ, hướng và mã trạm rồi bấm **Lưu vào kho note**. Kéo khung và chọn **Đọc vùng chọn** khi OCR đọc nhầm. Kho note được tách theo bộ ảnh.
-3. Chọn nhiều ảnh đích, bấm **Xóa note**. Kiểm tra vùng từng ảnh hoặc dùng chung một vùng. Chọn **Chỉ xóa chữ** để giữ chi tiết xung quanh. **Xóa cả vùng** ước tính lại nền trong toàn bộ khung. Xem trước rồi áp dụng.
-4. Ứng dụng chuyển các ảnh vừa xử lý sang **Ảnh không có note** và giữ chúng được chọn. Bấm **Ghép note**, chọn nội dung đã lưu, kiểm tra từng ảnh và xác nhận. Các bản sửa chuyển sang **Ảnh có note**. Nếu nhận diện sai nhóm, mở ảnh, vào tab **Note** rồi chọn lại nhóm.
-5. Mở ảnh để duyệt hạng mục và góc chụp. Mô hình V03 đề xuất theo nội dung ảnh gốc. Điểm xếp hạng giúp chọn ảnh để kiểm tra. Mục 11 và 14 được gán thủ công cho ảnh biên bản. Chỉnh sửa ảnh sẽ đưa ảnh về trạng thái chờ duyệt.
-6. **Xuất ảnh** tạo ZIP theo hạng mục kèm CSV. Chọn ảnh gốc hoặc bản hiện tại. Khi ghép note của ảnh khác, thời gian và vị trí hiển thị là nội dung được chép từ ảnh nguồn. Có thể khôi phục bản gốc trong tab **Note**.
+Mỗi bộ ảnh của phiên bản cũ xuất hiện trong **Thư mục trạm**. Tạo thư mục theo mã trạm và kỳ bảo dưỡng, ví dụ `B.HCM00001 T12`. Bạn có thể đổi tên, thêm ảnh hoặc chọn nhiều ảnh và dùng **Chuyển thư mục**. Các note đã lưu gắn với ảnh nguồn cũng đi theo ảnh. Nếu thư mục đích có ảnh trùng, cả lần chuyển sẽ dừng để bạn kiểm tra.
+
+Dùng **Tải ảnh lên** để nhập JPG, PNG, WebP, thư mục hoặc ZIP. Bạn cũng có thể kéo thả hoặc dán bằng Ctrl+V. Mỗi ảnh tối đa 32 MB và 40 megapixel. Tìm kiếm bỏ qua dấu tiếng Việt, dấu chấm và khoảng trắng. Khi cần, ứng dụng đọc chữ trên các ảnh có note chưa được lập chỉ mục. Chữ nhận dạng để tìm kiếm được lưu riêng với nội dung bạn đã kiểm tra.
+
+## Lấy, xóa và ghép note
+
+1. Trong **Note**, mở ảnh nguồn và chọn **Đọc vùng chọn**. Kéo khung để giới hạn phần chữ cần đọc. Bỏ khung để tìm tự động hoặc chọn **Tự tìm lại**. Kiểm tra ngày giờ, GPS, hướng và mã trạm. Cảnh báo giúp phát hiện định dạng sai nhưng không xác nhận thông tin thực tế.
+2. Bật **Lưu cả nét chữ gốc trong khung** rồi **Lưu vào kho note**. Nếu tách được chữ trắng và bóng trên nền trong suốt, kho lưu cả lớp chữ và nội dung OCR. Có thể sửa văn bản OCR độc lập. Nếu không tách được lớp chữ, ứng dụng chỉ lưu văn bản và khung. Với note cũ từ 1.1.x, hãy mở lại ảnh nguồn, khoanh đúng vùng rồi lưu lại để có lớp chữ.
+3. Chọn ảnh đích rồi **Xóa note**. Kiểm tra khung từng ảnh hoặc dùng chung một khung. **Chỉ xóa chữ** giữ chi tiết xung quanh. **Xóa cả vùng** ước tính lại nền trong toàn bộ khung. Xem trước rồi áp dụng. Ảnh vừa xử lý sẽ được chọn trong **Ảnh không có note**.
+4. Nhấn **Ghép note**, chọn note đã lưu. **Nét chữ gốc** dùng lớp ảnh đã tách. **Văn bản OCR** dùng chữ có thể chỉnh sửa. Khung được lưu theo tỷ lệ chiều rộng và chiều cao của ảnh nguồn. Khi ảnh khác tỷ lệ, mặc định ứng dụng giữ hình dạng nét chữ trong khung và căn về góc gần nhất. Bỏ chọn **Giữ tỷ lệ nét chữ trong khung** nếu muốn kéo lớp chữ vừa cả hai chiều.
+5. Kiểm tra từng ảnh ở **Xem trước** rồi ghép. Ảnh còn note cũ cần xóa note trước. Thời gian và vị trí đã ghép là thông tin từ ảnh nguồn. Bản gốc vẫn có thể khôi phục trong **Note**.
+
+## Phân loại và học từ nhãn đã sửa
+
+Trong **Phân loại**, đối chiếu ảnh với hạng mục và góc chụp VOMS rồi lưu hoặc duyệt. Khi bạn sửa nhãn và lưu, Elecare thêm hoặc cập nhật một mẫu trong SQLite trên máy. Mẫu gồm đặc trưng của ảnh gốc do MobileNetV2 tính và các nhãn đã sửa. Bộ phân loại láng giềng gần nhất dùng mẫu này cho ảnh nhập sau ở mọi thư mục. Điểm V03 giữ nguyên. Nếu độ tương đồng cosin dưới 0,90 hoặc hai nhóm nhãn dẫn đầu cách nhau dưới 0,03, ứng dụng dùng gợi ý V03.
+
+Số mẫu hiện ở thanh công cụ. Xóa ảnh hoặc gỡ hết nhãn có thể học sẽ xóa mẫu của ảnh đó. Ảnh minh họa và hai mục biên bản 11, 14 không dùng để học. Dữ liệu học ở lại máy và được sao lưu cùng thư viện khi cập nhật. Ảnh mới vẫn cần duyệt thủ công. Chỉnh sửa điểm ảnh đưa ảnh về trạng thái chờ duyệt.
+
+**Xuất ảnh** tạo ZIP theo hạng mục kèm CSV. Chọn xuất bản gốc hoặc bản hiện tại. Tùy chọn **Chỉ xuất ảnh đã duyệt** cũng lọc hai bảng CSV đi kèm.
+
+Để chạy bộ kiểm thử với ảnh mô phỏng và SQLite tạm, dùng `.venv/bin/python -m unittest discover -s tests -v` từ thư mục dự án sau khi cài thư viện.
 
 Bộ minh họa được tạo bằng AI để thử giao diện. Mô hình, danh mục và ngưỡng trong `v03/` lấy từ gói BSS-Chon-Anh-V03 do người dùng cung cấp. Dữ liệu OCR lấy từ dự án [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast).

@@ -162,9 +162,9 @@ export default function Import({ stations, station, initial, onDone, onClose }: 
       ) : (
         <fieldset disabled={busy}>
           <label>
-            Bộ ảnh bảo dưỡng
+            Thư mục trạm
             <select value={target} onChange={(e) => setTarget(e.target.value)}>
-              <option value="">Tạo bộ ảnh mới</option>
+              <option value="">Tạo thư mục trạm mới</option>
               {stations
                 .filter((s) => !s.demo)
                 .map((s) => (
@@ -176,7 +176,7 @@ export default function Import({ stations, station, initial, onDone, onClose }: 
           </label>
           {!target && (
             <label>
-              Mã trạm và kỳ bảo dưỡng
+              Mã trạm và kỳ bảo dưỡng (nếu có)
               <input
                 value={name}
                 onChange={(e) => setName(e.target.value)}
