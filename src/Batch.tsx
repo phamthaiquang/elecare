@@ -37,7 +37,8 @@ function usePreview(id: string, body: string) {
         const blob = await response.blob()
         if (controller.signal.aborted) return
         url = URL.createObjectURL(blob)
-        setResult({ url, error: '' })
+        const partial = response.headers.get('X-Elecare-Partial-Note') === '1'
+        setResult({ url, error: partial ? 'Mới xóa một phần. Ảnh này vẫn ở nhóm có note.' : '' })
       } catch (err) {
         if (!controller.signal.aborted) setResult({ url: '', error: message(err) })
       }
@@ -98,7 +99,9 @@ function BatchEditor({ action, photos, notes, onClose, onDone }: BatchProps) {
   const note = notes.find((n) => n.id === noteId)
   const [useLayer, setUseLayer] = useState(!!note?.layer)
   const stampBox = note?.box ?? defaultStampBox
-  const [boxes, setBoxes] = useState<(Box | null)[]>(() => photos.map((p) => (stamping ? stampBox : p.box)))
+  const [boxes, setBoxes] = useState<(Box | null)[]>(() =>
+    photos.map((p) => (stamping ? stampBox : p.box ?? p.noteBox ?? null)),
+  )
   const [mode, setMode] = useState('text')
   const [draft, setDraft] = useState(note?.text ?? '')
   const text = useLayer && note ? note.text : draft.trim()
@@ -176,7 +179,10 @@ function BatchEditor({ action, photos, notes, onClose, onDone }: BatchProps) {
       setError(failures[0])
       return
     }
-    const summary = 'Đã ' + title.toLowerCase() + ' trên ' + updated.length + '/' + photos.length + ' ảnh.'
+    const partial = updated.filter((p) => p.partialNote)
+    const summary = partial.length
+      ? partial.length + ' ảnh mới xóa một phần. Đã chọn lại để bạn kiểm tra và xóa hết note.'
+      : 'Đã ' + title.toLowerCase() + ' trên ' + updated.length + '/' + photos.length + ' ảnh.'
     onDone(updated, failures.length ? summary + ' Lỗi ở ' + failures[0] : summary)
   }
 
@@ -351,6 +357,11 @@ function BatchEditor({ action, photos, notes, onClose, onDone }: BatchProps) {
               <Scan /> Vùng {stamping ? 'ghép' : 'xóa'} note
             </h3>
             <p>Kéo trên ảnh để vẽ khung mới. Kéo bên trong khung để di chuyển.</p>
+            {!stamping && photo.noteBox && (
+              <button className="btn small" onClick={() => select(photo.noteBox!)}>
+                <RotateCcw /> Chọn toàn bộ note
+              </button>
+            )}
             {stamping && (
               <button className="btn small" onClick={() => select(stampBox)}>
                 <RotateCcw />

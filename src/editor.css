@@ -86,11 +86,7 @@ body:has(.editor[open]) {
   background: #141b1e;
 }
 .editor-original {
-  position: absolute;
-  top: 14px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 1;
+  align-self: center;
   padding: 6px 13px;
   background: #111b;
   border-radius: 20px;

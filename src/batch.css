@@ -106,10 +106,9 @@ body:has(.batch[open], .batch-guard[open]) {
   border-style: dashed;
 }
 .batch-label {
-  position: absolute;
-  top: 12px;
-  left: 50%;
-  transform: translateX(-50%);
+  align-self: center;
+  order: -1;
+  flex: none;
   border-radius: 18px;
   background: #082620cd;
   padding: 6px 12px;

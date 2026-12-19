@@ -54,8 +54,8 @@ Dùng **Tải ảnh lên** để nhập JPG, PNG, WebP, thư mục hoặc ZIP. B
 ## Lấy, xóa và ghép note
 
 1. Trong **Note**, mở ảnh nguồn và chọn **Đọc vùng chọn**. Kéo khung để giới hạn phần chữ cần đọc. Bỏ khung để tìm tự động hoặc chọn **Tự tìm lại**. Kiểm tra ngày giờ, GPS, hướng và mã trạm. Cảnh báo giúp phát hiện định dạng sai nhưng không xác nhận thông tin thực tế.
-2. Bật **Lưu cả nét chữ gốc trong khung** rồi **Lưu vào kho note**. Nếu tách được chữ trắng và bóng trên nền trong suốt, kho lưu cả lớp chữ và nội dung OCR. Có thể sửa văn bản OCR độc lập. Nếu không tách được lớp chữ, ứng dụng chỉ lưu văn bản và khung. Với note cũ từ 1.1.x, hãy mở lại ảnh nguồn, khoanh đúng vùng rồi lưu lại để có lớp chữ.
-3. Chọn ảnh đích rồi **Xóa note**. Kiểm tra khung từng ảnh hoặc dùng chung một khung. **Chỉ xóa chữ** giữ chi tiết xung quanh. **Xóa cả vùng** ước tính lại nền trong toàn bộ khung. Xem trước rồi áp dụng. Ảnh vừa xử lý sẽ được chọn trong **Ảnh không có note**.
+2. Bật **Lưu cả nét chữ gốc trong khung** rồi **Lưu vào kho note**. Sau khi đổi khung, hãy đọc lại hoặc sửa và xác nhận văn bản nhập tay. Nếu tách được chữ trắng và bóng trên nền trong suốt, kho lưu cả lớp chữ và nội dung OCR. Sửa văn bản OCR không sửa nét chữ gốc. Nếu không tách được lớp chữ, ứng dụng chỉ lưu văn bản và khung. Với note cũ từ 1.1.x, hãy mở lại ảnh nguồn, khoanh đúng vùng rồi lưu lại để có lớp chữ.
+3. Chọn ảnh đích rồi **Xóa note**. Kiểm tra từng khung trước khi áp dụng. **Chỉ xóa chữ** ước tính nền dưới nét chữ. **Xóa cả vùng** ước tính lại nền của toàn bộ khung. Khi chỉ xóa một phần, ảnh vẫn ở **Ảnh có note** và chưa thể ghép. Trong lô có cả hai kết quả, ứng dụng chọn lại các ảnh cần xử lý tiếp. Dùng **Chọn toàn bộ note**, xem trước và kiểm tra ở 4× trước khi ghép.
 4. Nhấn **Ghép note**, chọn note đã lưu. **Nét chữ gốc** dùng lớp ảnh đã tách. **Văn bản OCR** dùng chữ có thể chỉnh sửa. Khung được lưu theo tỷ lệ chiều rộng và chiều cao của ảnh nguồn. Khi ảnh khác tỷ lệ, mặc định ứng dụng giữ hình dạng nét chữ trong khung và căn về góc gần nhất. Bỏ chọn **Giữ tỷ lệ nét chữ trong khung** nếu muốn kéo lớp chữ vừa cả hai chiều.
 5. Kiểm tra từng ảnh ở **Xem trước** rồi ghép. Ảnh còn note cũ cần xóa note trước. Thời gian và vị trí đã ghép là thông tin từ ảnh nguồn. Bản gốc vẫn có thể khôi phục trong **Note**.
 
@@ -65,8 +65,12 @@ Trong **Phân loại**, đối chiếu ảnh với hạng mục và góc chụp 
 
 Số mẫu hiện ở thanh công cụ. Xóa ảnh hoặc gỡ hết nhãn có thể học sẽ xóa mẫu của ảnh đó. Ảnh minh họa và hai mục biên bản 11, 14 không dùng để học. Dữ liệu học ở lại máy và được sao lưu cùng thư viện khi cập nhật. Ảnh mới vẫn cần duyệt thủ công. Chỉnh sửa điểm ảnh đưa ảnh về trạng thái chờ duyệt.
 
-**Xuất ảnh** tạo ZIP theo hạng mục kèm CSV. Chọn xuất bản gốc hoặc bản hiện tại. Tùy chọn **Chỉ xuất ảnh đã duyệt** cũng lọc hai bảng CSV đi kèm.
+**Xuất ảnh** tạo ZIP theo hạng mục kèm CSV. Trong `phan-loai.csv`, **Ghi chú** theo phiên bản ảnh được xuất. Nếu thiếu nội dung của bản gốc, ô này để trống và **Nguồn ghi chú** ghi **Chưa trích xuất**. Tệp `ghi-chu.csv` liệt kê note đã lưu trong kho theo ảnh nguồn. Tùy chọn **Chỉ xuất ảnh đã duyệt** cũng lọc hai bảng. Nếu ảnh đã thay đổi ở tab khác, ứng dụng dừng xuất và tải lại danh sách để bạn kiểm tra trước khi tải ZIP.
+
+Để xóa hẳn ảnh đã chọn, mở **Thao tác khác** trên thanh chọn, chọn **Xóa ảnh đã chọn** và kiểm tra số lượng trước khi xác nhận.
 
 Để chạy bộ kiểm thử với ảnh mô phỏng và SQLite tạm, dùng `.venv/bin/python -m unittest discover -s tests -v` từ thư mục dự án sau khi cài thư viện.
+
+[Kết quả kiểm thử bản 1.2.1 và cách chạy lại các ca trình duyệt](docs/qa/v1.2.1/README.md)
 
 Bộ minh họa được tạo bằng AI để thử giao diện. Mô hình, danh mục và ngưỡng trong `v03/` lấy từ gói BSS-Chon-Anh-V03 do người dùng cung cấp. Dữ liệu OCR lấy từ dự án [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast).

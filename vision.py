@@ -173,7 +173,7 @@ def _white_ink(pixels, threshold=190):
     return ((gray >= threshold) & (contrast > 24)).astype(np.uint8) * 255
 
 
-def detect_overlay(image: Image.Image) -> list[float] | None:
+def _top_overlay(image: Image.Image) -> list[float] | None:
     """Locate a stack of right-aligned camera lines without invoking Tesseract."""
     # Normalize to 1,000 units across the photo. Work only on the upper right.
     scale = 1000 / image.width
@@ -276,12 +276,96 @@ def _camera_strokes(region):
     # lettering should have a neutral white core even after JPEG compression.
     if np.mean(np.min(region[ink > 0], axis=1) >= 185) < 0.35:
         return None
+    _recover_strokes(region, ink, size, support)
     return ink, size
+
+
+def _recover_strokes(region, ink, size, support):
+    """Fill gaps in the validated camera mask, using the measured glyph height."""
+    if size < 14:
+        # Thin, downsampled strokes can consist entirely of blended pixels.
+        # Only recover them near existing ink on a sufficiently dark backdrop.
+        minimum = region.min(axis=2)
+        base = np.median(minimum)
+        if base < 80:
+            near = _expand(ink, max(3, round(size * 0.6)))
+            ink[(near > 0) & (minimum >= base + 50)] = 255
+    elif min(region.shape[:2]) > 3 * size:
+        # A short heading (one digit and a compass letter) has fewer than
+        # three baseline hits. A bright cable can also join a letter to the
+        # background. Recheck compact, near-white cores at the known type size.
+        minimum = region.min(axis=2)
+        white = (minimum >= 243).astype(np.uint8)
+        _, components, parts, _ = cv2.connectedComponentsWithStats(white)
+        x, y, w, h, area = parts.T
+        glyphs = (h >= size * 0.55) & (h <= size * 1.45) & (w <= size * 1.4)
+        glyphs &= (area > size) & (area < w * h * 0.9)
+        glyphs[0] = False
+        baselines = y + h
+        counts = np.bincount(baselines[glyphs], minlength=ink.shape[0] + 1)
+        aligned = np.convolve(counts, np.ones(2 * max(2, size // 6) + 1), mode="same")
+        glyphs &= (support[baselines] >= 3) | ((aligned[baselines] >= 2) & (x > ink.shape[1] * 0.65))
+        vicinity = cv2.dilate(glyphs[components].astype(np.uint8), np.ones((size, size + 1), np.uint8))
+        accents = (h < size * 0.55) & (w < size * 0.65) & (area >= 3)
+        peaks = np.bincount(components[minimum >= 248], minlength=len(parts))
+        accents &= peaks > 0
+        touches = np.bincount(components[vicinity > 0], minlength=len(parts)) > 0
+        ink[(glyphs | (accents & touches))[components]] = 255
+        # On high-contrast notes, exclude isolated reflections with no white
+        # core. Keep the dimmer edges of every connected letter intact.
+        if np.median(minimum[ink > 0]) > 225:
+            count, components = cv2.connectedComponents(ink)
+            white_core = np.bincount(components[minimum >= 224], minlength=count)
+            ink[white_core[components] == 0] = 0
 
 
 def _expand(ink, radius):
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * radius + 1,) * 2)
     return cv2.dilate(ink, kernel)
+
+
+def _station_timestamp(lines, *, allow_ambiguous=False):
+    if len(lines) != 2:
+        return False
+    body = " ".join(line.text for line in lines)
+    code = r"HCM[\dO]{5}" if allow_ambiguous else r"HCM\d{5}"
+    return bool(
+        re.search(r"\b(?:B[. ]*)?(?:" + code + r"|(?!HCM)[A-Z]{2,4}\d{4,6})\b", body, re.I)
+        and re.search(r"\b\d{1,4}[./-]\d{1,2}[./-]\d{2,4}\s+\d{1,2}:\d{2}\b", body)
+    )
+
+
+def detect_overlay(image: Image.Image) -> list[float] | None:
+    top = _top_overlay(image)
+    if top or min(image.size) < 180:
+        return top
+    # Short camera labels lack the four right-aligned baselines used above.
+    # Limit the OCR fallback to two distinct lines in the lower right corner.
+    w, h = image.size
+    left, y = round(w * 0.38), round(h * 0.7)
+    crop = image.crop((left, y, w, h)).convert("RGB")
+    crop.thumbnail((800, 600))
+    strokes = _camera_strokes(np.asarray(crop))
+    if strokes is None:
+        return None
+    ink, size = strokes
+    rows = np.flatnonzero(np.count_nonzero(ink, axis=1) >= 4)
+    groups = np.split(rows, np.flatnonzero(np.diff(rows) > max(2, size // 5)) + 1)
+    if len([g for g in groups if len(g) >= size / 2]) != 2:
+        return None
+    x, t, width, height = cv2.boundingRect(ink)
+    if width < crop.width * 0.25 or x + width < crop.width * 0.6 or height > 4 * size:
+        return None
+    pad = round(size * 0.5)
+    sx, sy = (w - left) / crop.width, (h - y) / crop.height
+    x0, y0 = left + max(0, x - pad) * sx, y + max(0, t - pad) * sy
+    x1, y1 = min(w, left + (x + width + pad) * sx), min(h, y + (t + height + pad) * sy)
+    box = [x0 / w, y0 / h, (x1 - x0) / w, (y1 - y0) / h]
+    try:
+        lines = _camera_ocr(image.crop(_rect(image, box)))
+    except (ValueError, RuntimeError, OSError):
+        return None
+    return box if _station_timestamp(lines, allow_ambiguous=True) else None
 
 
 def extract_overlay(image: Image.Image, box) -> Image.Image | None:
@@ -294,7 +378,7 @@ def extract_overlay(image: Image.Image, box) -> Image.Image | None:
     # A bright sign behind a timestamp can pass the contrast threshold.
     # Require a white core before estimating the opacity of its surrounding edge.
     minimum = region.min(axis=2)
-    cutoff = min(190, np.percentile(minimum[ink > 0], 75) - 18)
+    cutoff = min(125 if size < 14 else 190, np.percentile(minimum[ink > 0], 75) - 18)
     core = ((minimum >= cutoff) & (ink > 0)).astype(np.uint8) * 255
     ink &= _expand(core, max(1, size // 20))
     halo = _expand(ink, max(2, round(size * 0.18)))
@@ -381,6 +465,19 @@ def _camera_ocr(region):
             best, best_score = lines, score
         if all(fields):
             break
+    # On tiny single-line crops a hard threshold can join digits or remove
+    # colons. Keep antialiasing and suppress the coloured background instead.
+    if size < 14 and region.height < 3 * size and len(best) == 1:
+        gray_ink = cv2.resize(255 - pixels.min(axis=2), None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
+        soft = _ocr_lines(np.pad(gray_ink, 18, constant_values=255), True)
+        if len(soft) == 1 and soft[0].confidence > best[0].confidence:
+            return soft
+    # Re-read ambiguous station digits on the unthresholded image. Avoid
+    # guessing letters or changing the user's transcription for search.
+    if len(best) == 2 and not _station_timestamp(best) and any(":" in line.text for line in best):
+        alternative = _ocr_lines(gray, True)
+        if _station_timestamp(alternative):
+            return alternative
     return best
 
 
@@ -390,7 +487,7 @@ def recognize(image: Image.Image, box: list[float] | None = None) -> dict:
     selected = box if manual else detect_overlay(image)
     if selected is not None:
         lines = _camera_ocr(image.crop(_rect(image, selected)))
-        if lines and (manual or len(lines) >= 3):
+        if lines and (manual or len(lines) >= 3 or _station_timestamp(lines, allow_ambiguous=True)):
             return {
                 "text": "\n".join(line.text for line in lines),
                 "box": selected,

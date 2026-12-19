@@ -84,6 +84,7 @@ def _write_photos(
             "Bản xuất",
             "Ghi chú",
             "ID ảnh",
+            "Nguồn ghi chú",
         )
     ]
     used = set()
@@ -94,6 +95,11 @@ def _write_photos(
         if image is None:
             raise HTTPException(409, "Ảnh đã bị xóa. Hãy tải lại thư viện.")
         edited = not original and image["current"] is not None
+        text = photo["text"] if edited else photo.get("originalText", "" if photo["edited"] else photo["text"])
+        if text:
+            source = "Bản hiện tại" if edited else "Ảnh gốc"
+        else:
+            source = "Chưa trích xuất" if not edited or photo["hasNote"] else "Đã xóa note"
         filename = _photo_name(photo["name"], "image/png" if edited else image["mime"], used)
         folders = [_FOLDERS[code] for code in photo["categories"]] or ["Chưa phân loại"]
         for folder in folders:
@@ -109,8 +115,9 @@ def _write_photos(
                 " | ".join(photo["angles"]),
                 "Đã duyệt" if photo["approved"] else "Chờ duyệt",
                 "Đã chỉnh sửa" if edited else "Ảnh gốc",
-                photo["text"],
+                text,
                 photo["id"],
+                source,
             )
         )
     zipped.writestr(prefix + "phan-loai.csv", _csv(rows))

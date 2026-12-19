@@ -66,6 +66,26 @@ def camera_photo(blue=False):
 
 
 class CameraNotes(unittest.TestCase):
+    def test_bottom_right_timestamp_and_station_exclude_signs(self):
+        try:
+            font = ImageFont.truetype("DejaVuSans.ttf", 36)
+        except OSError:
+            font = ImageFont.truetype("arial.ttf", 36)
+        for code in ("B.HCM00004", "B.HCM00005", "B.HCM00006", "BẢNG HƯỚNG DẪN"):
+            photo = Image.new("RGB", (920, 580), "#346768")
+            draw = ImageDraw.Draw(photo)
+            draw.text((464, 464), code, fill="white", font=font)
+            draw.text((464, 503), "01/06/2026 10:00", fill="white", font=font)
+            box = detect_overlay(photo)
+            if code.startswith("B."):
+                self.assertIsNotNone(box)
+                result = recognize(photo, box)["text"]
+                self.assertIn(code, result.replace("O", "0"))
+                self.assertIn("01/06/2026 10:00", result)
+            else:
+                self.assertIsNone(box)
+        self.assertIsNone(detect_overlay(camera_photo(blue=True)[1]))
+
     def test_date_gps_and_station(self):
         for blue in (True, False):
             with self.subTest(blue=blue):
@@ -84,6 +104,33 @@ class CameraNotes(unittest.TestCase):
         result = recognize(photo, box)
         self.assertEqual(result["box"], box)
         self.assertEqual(result["text"].strip(), rows[1])
+
+    def test_single_line_from_small_transferred_note_keeps_thin_digits(self):
+        photo, _, rows = camera_photo(blue=True)
+        box = detect_overlay(photo)
+        background = Image.new("RGB", (456, 608), "#bd0a29")
+        small = apply_overlay(background, extract_overlay(photo, box), box)
+        line = [0.69, 0.012, 0.30, 0.025]
+        self.assertEqual(recognize(small, line)["text"], rows[0])
+        transferred = apply_overlay(background, extract_overlay(small, line), line)
+        bright = np.min(np.asarray(small), axis=2) > 100
+        bright[22:] = False
+        self.assertGreater(bright.sum(), 200)
+        self.assertGreater((np.min(np.asarray(transferred)[bright], axis=1) > 80).mean(), 0.93)
+        self.assertFalse(np.any(np.min(np.asarray(transferred)[22:], axis=2) > 80))
+
+    def test_short_compass_line_is_transferred_and_erased(self):
+        background = Image.new("RGB", (980, 680), "#344751")
+        box = [0.23, 0.03, 0.74, 0.75]
+        text = (
+            "16 Oct 2032 at 09:45:15\n+00.345678 +000.987654\n1° N\n"
+            "Q. Minh Họa\nThành Phố Mẫu\nViệt Nam\nB.XYZ00042"
+        )
+        photo = stamp(background, text, box, align="right", background=False)
+        transferred = apply_overlay(background, extract_overlay(photo, box), box)
+        white = np.min(np.asarray(photo), axis=2) > 230
+        self.assertGreater((np.min(np.asarray(transferred)[white], axis=1) > 160).mean(), 0.999)
+        self.assertFalse(np.any(np.min(np.asarray(erase(photo, box)), axis=2) > 160))
 
     def test_transfer_without_background(self):
         for blue in (True, False):

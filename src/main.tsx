@@ -54,7 +54,7 @@ import './style.css'
 import { api, imageUrl, message } from './api'
 import type { Photo, Note, Library } from './api'
 import Editor from './Editor'
-import { matchesQuery, searchKey } from './search'
+import { matchesQuery, searchableOCR, searchKey } from './search'
 import { Folders, MoveDialog } from './Folders'
 import Import from './Import'
 import Batch from './Batch'
@@ -118,7 +118,7 @@ const groupNames: Record<string, string> = {
 }
 const statusNames = ['Tất cả', 'Chờ duyệt', 'Đã duyệt', 'Chưa phân loại']
 type EditorTab = 'classify' | 'note' | 'extract'
-type Dialog = 'guide' | 'import' | 'export' | 'erase' | 'stamp' | 'remove' | 'move'
+type Dialog = 'guide' | 'import' | 'export' | 'erase' | 'stamp' | 'remove' | 'move' | 'more'
 type EditState = { id: string; tab: EditorTab; order: string[] }
 
 function Modal({ title, close, children }: PropsWithChildren<{ title: string; close: () => void }>) {
@@ -200,6 +200,7 @@ function App() {
   const [toast, setToast] = useState('')
   const [original, setOriginal] = useState(false)
   const [approvedOnly, setApprovedOnly] = useState(false)
+  const [exportSnapshot, setExportSnapshot] = useState<Photo[]>([])
   const [importFolder, setImportFolder] = useState('')
   const [indexing, setIndexing] = useState(false)
   const opener = useRef<HTMLElement | null>(null)
@@ -224,14 +225,15 @@ function App() {
     window.scrollTo(0, 0)
   }
 
-  async function load(id?: string, destination = 'all') {
+  async function load(id?: string, destination = 'all', keepFilters = false) {
     const index = ++request.current
     try {
       const data = await api<Library>('/library' + (id ? '?station=' + encodeURIComponent(id) : ''))
       if (index !== request.current) return
       localStorage.setItem('elecare.station', data.station.id)
       setLibrary(data)
-      filter(destination)
+      if (keepFilters) setSelection([])
+      else filter(destination)
       setFailure('')
     } catch (err) {
       if (id) return void load()
@@ -354,7 +356,7 @@ function App() {
   })
   const search = searchKey(query.trim())
   const matches = section.filter((p) =>
-    matchesQuery(search, p.name, p.text, p.searchText ?? '', station.name),
+    matchesQuery(search, p.name, p.text, searchableOCR(p.searchText ?? ''), station.name),
   )
   const filters = [
     matches,
@@ -368,7 +370,7 @@ function App() {
   const shown = noteView ? noteList.length : visible.length
   const editing = photos.find((p) => p.id === edited?.id)
   const cursor = edited?.order.indexOf(edited.id) ?? -1
-  const exporting = selected.length ? selected : visible
+  const exporting = dialog === 'export' ? exportSnapshot : selected.length ? selected : visible
   const pendingCount = exporting.filter((p) => !p.approved).length
   const exportCount = approvedOnly ? exporting.length - pendingCount : exporting.length
   const allSelected = visible.length > 0 && visible.every((p) => selection.includes(p.id))
@@ -434,7 +436,10 @@ function App() {
   }
   function batch(action: Dialog, photo?: Photo) {
     setPopup('')
-    if (action === 'export') setApprovedOnly(false)
+    if (action === 'export') {
+      setApprovedOnly(false)
+      setExportSnapshot(exporting)
+    }
     if (photo) setSelection([photo.id])
     setDialog(action)
   }
@@ -463,8 +468,18 @@ function App() {
       const res = await fetch('/api/stations/' + station.id + '/export', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids: exporting.map((p) => p.id), original, approvedOnly }),
+        body: JSON.stringify({
+          ids: exporting.map((p) => p.id),
+          versions: Object.fromEntries(exporting.map((p) => [p.id, p.version])),
+          original,
+          approvedOnly,
+        }),
       })
+      if (res.status === 409) {
+        await load(station.id, group, true)
+        notify('Ảnh đã thay đổi. Đã dừng xuất ZIP và tải lại danh sách. Hãy kiểm tra và chọn lại ảnh.')
+        return
+      }
       if (!res.ok) throw new Error('Không xuất được ảnh. Hãy tải lại trang và thử lại.')
       const a = document.createElement('a')
       a.href = URL.createObjectURL(await res.blob())
@@ -692,10 +707,7 @@ function App() {
                   <button
                     className="btn"
                     disabled={!exporting.length}
-                    onClick={() => {
-                      setApprovedOnly(false)
-                      setDialog('export')
-                    }}
+                    onClick={() => batch('export')}
                   >
                     <Download />
                     Xuất ảnh
@@ -983,48 +995,50 @@ function App() {
           </button>
           <strong>{selected.length} ảnh</strong>
           <i />
-          {noteMode ? (
-            <>
-              <button
-                onClick={() => openPhoto(selected[0], 'extract')}
-                disabled={selected.length !== 1}
-                title="Chọn một ảnh để lấy note"
-              >
-                <ScanText />
-                Lấy note
-              </button>
-              <button onClick={() => batch('erase')}>
-                <Eraser />
-                Xóa note
-              </button>
-              <button onClick={() => batch('stamp')}>
-                <ImagePlus />
-                Ghép note
-              </button>
-            </>
-          ) : (
-            <>
-              <button
-                onClick={() => {
-                  openPhoto(selected[0], 'classify')
-                  if (selected.length > 1)
-                    setEdited({ id: selected[0].id, tab: 'classify', order: selected.map((p) => p.id) })
-                }}
-              >
-                <Tag />
-                Phân loại
-              </button>
-              <button
-                onClick={() => {
-                  filter('noteAll')
-                  setSelection(selected.map((p) => p.id))
-                }}
-              >
-                <NotebookText />
-                Mở Note
-              </button>
-            </>
-          )}
+          <div className="selection-tools">
+            {noteMode ? (
+              <>
+                <button
+                  onClick={() => openPhoto(selected[0], 'extract')}
+                  disabled={selected.length !== 1}
+                  title="Chọn một ảnh để lấy note"
+                >
+                  <ScanText />
+                  Lấy note
+                </button>
+                <button onClick={() => batch('erase')}>
+                  <Eraser />
+                  Xóa note
+                </button>
+                <button onClick={() => batch('stamp')}>
+                  <ImagePlus />
+                  Ghép note
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  onClick={() => {
+                    openPhoto(selected[0], 'classify')
+                    if (selected.length > 1)
+                      setEdited({ id: selected[0].id, tab: 'classify', order: selected.map((p) => p.id) })
+                  }}
+                >
+                  <Tag />
+                  Phân loại
+                </button>
+                <button
+                  onClick={() => {
+                    filter('noteAll')
+                    setSelection(selected.map((p) => p.id))
+                  }}
+                >
+                  <NotebookText />
+                  Mở Note
+                </button>
+              </>
+            )}
+          </div>
           <i />
           {!station.demo && (
             <button onClick={() => batch('move')} title="Chuyển thư mục" aria-label="Chuyển thư mục">
@@ -1034,10 +1048,17 @@ function App() {
           <button onClick={() => batch('export')} aria-label="Xuất ảnh đã chọn" title="Xuất ảnh đã chọn">
             <Download />
           </button>
-          <button onClick={() => batch('remove')} aria-label="Xóa ảnh đã chọn" title="Xóa ảnh đã chọn">
-            <Trash2 />
+          <button onClick={() => batch('more')} aria-label="Thao tác khác" title="Thao tác khác">
+            <Ellipsis />
           </button>
         </div>
+      )}
+      {dialog === 'more' && (
+        <Modal title={'Đã chọn ' + selected.length + ' ảnh'} close={close}>
+          <button className="btn danger" onClick={() => batch('remove')}>
+            <Trash2 /> Xóa ảnh đã chọn
+          </button>
+        </Modal>
       )}
       {edited && editing && (
         <Editor
@@ -1099,8 +1120,9 @@ function App() {
             close()
             replacePhotos(updated)
             if (updated.length) {
-              filter(dialog === 'erase' ? 'without' : 'with')
-              setSelection(updated.map((p) => p.id))
+              const partial = updated.filter((p) => p.partialNote)
+              filter(dialog === 'erase' && !partial.length ? 'without' : 'with')
+              setSelection((partial.length ? partial : updated).map((p) => p.id))
             }
             notify(feedback)
           }}
@@ -1154,6 +1176,10 @@ function App() {
           <p>
             Tệp ZIP chia ảnh theo hạng mục VOMS, kèm hai bảng CSV phân loại và note. Ảnh có nhiều nhãn sẽ xuất
             hiện trong từng thư mục tương ứng.
+          </p>
+          <p>
+            Ghi chú trong phan-loai.csv theo bản ảnh được xuất. Ghi chú chưa trích xuất sẽ để trống.
+            Tệp ghi-chu.csv liệt kê các note đã lưu trong kho của ảnh nguồn.
           </p>
           {station.demo && <p>Đây là ảnh minh họa do AI tạo, dùng để thử ứng dụng.</p>}
           {!!pendingCount && (

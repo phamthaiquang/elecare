@@ -22,6 +22,8 @@ export type Photo = {
   trainingSample?: boolean
   searchText?: string | null
   hasNote: boolean
+  partialNote?: boolean
+  noteBox?: Box | null
   approved: boolean
   edited: boolean
   version: number

@@ -328,6 +328,8 @@ export default function Editor({
   const [text, setText] = useState(photo.text)
   const [box, setBox] = useState(photo.box)
   const [manualBox, setManualBox] = useState(false)
+  const cropRevision = useRef(0)
+  const [transcript, setTranscript] = useState<'current' | 'stale' | 'manual'>('current')
   const [confidence, setConfidence] = useState<number | null>(null)
   const [saveLayer, setSaveLayer] = useState(photo.hasNote && !!photo.box)
   const [noteId, setNoteId] = useState(
@@ -349,7 +351,7 @@ export default function Editor({
   const useLayer =
     !!savedNote?.layer && originalInk && color === '#ffffff' && !background && align === 'right'
   const alreadySaved = savedNote?.photo === photo.id && savedNote.layer && !saveLayer
-  const unsaved = text.trim() && text.trim() !== photo.text.trim() && !savedNote
+  const unsaved = text.trim() !== photo.text.trim() && !savedNote
   const warnings = noteWarnings(text)
   if (confidence !== null && confidence < 0.7) {
     warnings.push('OCR đọc chưa rõ. Hãy kiểm tra lại nội dung với ảnh gốc.')
@@ -391,6 +393,9 @@ export default function Editor({
   }
 
   function selectBox(region: Box | null) {
+    cropRevision.current++
+    setTranscript(text.trim() ? 'stale' : 'current')
+    setConfidence(null)
     setBox(region)
     setManualBox(!!region)
     setSaveLayer(!!region && photo.hasNote && !savedNote)
@@ -401,6 +406,7 @@ export default function Editor({
     const note = notes.find((item) => item.id === id)
     if (!note || (unsaved && !confirm('Thay nội dung chưa lưu bằng note đã chọn?'))) return
     setText(note.text)
+    setTranscript('stale')
     setConfidence(null)
     setNoteId(note.id)
     setOriginalInk(true)
@@ -445,13 +451,14 @@ export default function Editor({
 
   function scan(region: Box | null) {
     if (unsaved && !confirm('Thay nội dung chưa lưu bằng chữ nhận dạng được?')) return
+    const revision = cropRevision.current
     run(async () => {
       const result = await api<{ text: string; box: Box | null; confidence: number }>(endpoint + '/ocr', {
         box: region,
         version,
       })
-      if (latestVersion.current !== version) {
-        notify('Ảnh đã thay đổi. Hãy lấy lại note.', true)
+      if (latestVersion.current !== version || revision !== cropRevision.current) {
+        notify('Ảnh hoặc vùng chọn đã thay đổi. Hãy đọc lại note.', true)
         return
       }
       if (!result.text.trim()) {
@@ -459,6 +466,7 @@ export default function Editor({
         return
       }
       setText(result.text)
+      setTranscript('current')
       setConfidence(result.confidence)
       setNoteId(undefined)
       setBox(region ?? result.box)
@@ -478,6 +486,8 @@ export default function Editor({
   }
 
   function saveNote() {
+    if (transcript === 'stale') return
+    if (transcript === 'manual' && !confirm('Xác nhận nội dung nhập tay khớp với vùng chọn mới?')) return
     if (!confirmNote()) return
     run(async () => {
       const result = await api<{ note: Note; photo: Photo }>('/notes', {
@@ -491,6 +501,7 @@ export default function Editor({
       onNote(result.note)
       onUpdate(result.photo)
       setNoteId(result.note.id)
+      setTranscript('current')
       setOriginalInk(true)
       setConfidence(null)
       notify(result.note.layer ? 'Đã lưu note kèm nét chữ gốc.' : 'Đã lưu nội dung vào kho note.')
@@ -498,7 +509,7 @@ export default function Editor({
   }
 
   function edit(action: 'stamp' | 'erase' | 'reset') {
-    if (action === 'reset' && !confirm('Khôi phục ảnh gốc và bỏ các chỉnh sửa trên ảnh này?')) return
+    if (action === 'reset' && !confirm('Khôi phục ảnh gốc và bỏ cả chỉnh sửa lẫn nội dung chưa lưu?')) return
     if (action === 'stamp' && (photo.hasNote || (!useLayer && !confirmNote()))) return
     run(async () => {
       const data = {
@@ -519,8 +530,17 @@ export default function Editor({
       onUpdate(updated)
       setOriginal(false)
       setSaveLayer(false)
-      setBox(action === 'erase' ? (savedNote?.box ?? updated.box) : updated.box)
+      setBox(updated.box)
       setManualBox(false)
+      if (updated.partialNote) {
+        if (!unsaved) setText('')
+        setTranscript(unsaved && text.trim() ? 'stale' : 'current')
+        setNoteId(undefined)
+        setConfidence(null)
+        notify('Mới xóa một phần. Ảnh vẫn có note. Kiểm tra và xóa hết khung trước khi ghép.', true)
+        return
+      }
+      setTranscript(action === 'erase' && text.trim() ? 'stale' : 'current')
       if (action !== 'erase') setText(updated.text)
       if (action === 'reset') {
         setConfidence(null)
@@ -604,7 +624,7 @@ export default function Editor({
           photo={photo}
           box={box}
           onSelect={selectBox}
-          selecting={tab === 'note' && !busy}
+          selecting={tab === 'note' && !saving}
           original={original}
           compare={() => setOriginal(!original)}
         />
@@ -672,6 +692,7 @@ export default function Editor({
                     value={text}
                     onChange={(event) => {
                       setText(event.target.value)
+                      if (transcript === 'stale' || (manualBox && !text.trim())) setTranscript('manual')
                       setConfidence(null)
                       setOriginalInk(false)
                       notify('')
@@ -679,6 +700,13 @@ export default function Editor({
                     rows={4}
                     placeholder="Nhập hoặc nhận dạng note…"
                   />
+                  {transcript !== 'current' && (
+                    <p className="editor-warnings" role="alert">
+                      {transcript === 'stale'
+                        ? 'Nội dung cũ chưa khớp vùng chọn. Đọc lại vùng chọn hoặc sửa văn bản và xác nhận trước khi lưu.'
+                        : 'Kiểm tra nội dung nhập tay với khung mới trước khi lưu.'}
+                    </p>
+                  )}
                   {warnings.length > 0 && (
                     <ul className="editor-warnings" role="alert">
                       {warnings.map((warning) => (
@@ -698,7 +726,7 @@ export default function Editor({
                   )}
                   <button
                     className="btn"
-                    disabled={!text.trim() || original || alreadySaved}
+                    disabled={!text.trim() || original || alreadySaved || transcript === 'stale'}
                     onClick={saveNote}
                   >
                     <BookmarkPlus /> Lưu vào kho note
@@ -720,6 +748,11 @@ export default function Editor({
                     <button className="btn" disabled={!box || original} onClick={() => edit('erase')}>
                       Xóa note
                     </button>
+                    {photo.noteBox && (
+                      <button className="btn" disabled={original} onClick={() => selectBox(photo.noteBox!)}>
+                        Chọn toàn bộ note
+                      </button>
+                    )}
                   </div>
                   <p>Ứng dụng ước tính nền từ các điểm ảnh xung quanh và lưu kết quả trên bản sao.</p>
                 </section>
@@ -729,7 +762,9 @@ export default function Editor({
                   </h3>
                   {photo.hasNote && (
                     <p className="editor-warnings">
-                      Ảnh đã có note. Hãy xóa note cũ trước khi ghép note mới.
+                      {photo.partialNote
+                        ? 'Ảnh mới xóa một phần. Chọn toàn bộ note rồi xóa hết chữ cũ trước khi ghép.'
+                        : 'Ảnh đã có note. Hãy xóa note cũ trước khi ghép note mới.'}
                     </p>
                   )}
                   <select

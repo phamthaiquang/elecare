@@ -135,7 +135,12 @@ def update(db, row, values, content=None, thumb=None):
         raise HTTPException(409, "Ảnh đã thay đổi. Hãy tải lại trang.")
     if thumb is not None:
         db.execute("DELETE FROM search_index WHERE photo=?", (row["id"],))
-    return photo(find(db, row["id"]))
+    result = photo(find(db, row["id"]))
+    if thumb is None:
+        cached = db.execute("SELECT text FROM search_index WHERE photo=?", (row["id"],)).fetchone()
+        if cached:
+            result["searchText"] = cached["text"]
+    return result
 
 
 def encode(image, fmt):
@@ -185,6 +190,9 @@ def add_image(db, station, name, content, demo=None):
     )
     if demo:
         item.update(demo)
+    # The full note extent is independent of the crop used for a transcription.
+    item["noteBox"] = item["box"]
+    item["originalText"] = item["text"]
     db.execute(
         """INSERT OR IGNORE INTO images(id, station, digest, metadata, mime, original, thumb)
                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
@@ -410,7 +418,10 @@ class Collection(BaseModel):
 @app.post("/api/photos/{key}/collection")
 def collection(key: str, body: Collection):
     with connection() as db:
-        return update(db, find(db, key, body.version), {"hasNote": body.hasNote})
+        row = find(db, key, body.version)
+        if not body.hasNote and photo(row).get("partialNote"):
+            raise HTTPException(409, "Ảnh mới xóa một phần. Hãy xóa hết note trước khi chuyển nhóm.")
+        return update(db, row, {"hasNote": body.hasNote})
 
 
 class Region(BaseModel):
@@ -487,7 +498,7 @@ def edit(key: str, body: Edit):
 def stamp_note(db, item, image, body):
     # Moving a stamped image to the other collection does not erase pixels.
     stamped = item.get("stamped", item["edited"] and bool(item["text"]))
-    if item["hasNote"] or stamped or detect_overlay(image):
+    if item["hasNote"] or item.get("partialNote") or stamped or detect_overlay(image):
         raise HTTPException(409, "Ảnh còn note. Hãy xóa note cũ trước khi ghép để tránh chồng chữ.")
     box, text = body.box, body.text.strip()
     if body.noteId:
@@ -511,12 +522,40 @@ def stamp_note(db, item, image, body):
     return stamp(image, text, box, body.color, body.background, align=body.align), box, text
 
 
+def note_extent(item):
+    # Old libraries have no noteBox. On an unedited image the original
+    # detection is a better bound than a subsequently saved one-line crop.
+    if "noteBox" in item:
+        return item["noteBox"]
+    if not item["edited"] and item["originalBox"]:
+        return item["originalBox"]
+    return item["box"] if item["hasNote"] or item.get("stamped") else None
+
+
+def covers_note(box, extent, width, height):
+    if not extent:
+        return True
+    x, y, w, h = box
+    left, top, ew, eh = extent
+    # Allow for a one-pixel difference when re-drawing a scaled rectangle.
+    return (
+        x <= left + 1 / width
+        and y <= top + 1 / height
+        and x + w >= left + ew - 1 / width
+        and y + h >= top + eh - 1 / height
+    )
+
+
 def render(key: str, body: Edit, preview_only: bool):
     with WORKERS, connection() as db:
         row = find(db, key, body.version, body.action != "reset")
+        item = photo(row)
+        original_text = item.get("originalText", "" if item["edited"] else item["text"])
         values = {
             "edited": body.action != "reset",
             "stamped": body.action == "stamp",
+            "originalText": original_text,
+            "partialNote": False,
             "approved": False,
             "box": body.box,
         }
@@ -525,22 +564,33 @@ def render(key: str, body: Edit, preview_only: bool):
             image, _ = decode(original[0])
             if preview_only:
                 return Response(thumbnail(image), media_type="image/jpeg")
-            original_box = photo(row)["originalBox"]
-            values.update(text="", box=original_box, hasNote=bool(original_box))
+            original_box = item["originalBox"]
+            values.update(text=original_text, box=original_box, noteBox=original_box, hasNote=bool(original_box))
             return update(db, row, values, None, thumbnail(image))
         image, _ = decode(row["content"])
         try:
             if body.action == "erase":
+                extent = note_extent(item) or detect_overlay(image)
                 image = erase(image, body.box, body.mode)
-                values.update(hasNote=False, text="")
+                # A partial erase can make detection fail on a small photo.
+                # Retain the original footprint for the next clean-up pass.
+                remaining = detect_overlay(image) if covers_note(body.box, extent, *image.size) else extent
+                values.update(
+                    hasNote=bool(remaining),
+                    partialNote=bool(remaining),
+                    text="",
+                    box=remaining or body.box,
+                    noteBox=remaining,
+                )
             else:
-                image, box, text = stamp_note(db, photo(row), image, body)
-                values.update(hasNote=True, text=text, box=box)
+                image, box, text = stamp_note(db, item, image, body)
+                values.update(hasNote=True, text=text, box=box, noteBox=box)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         if preview_only:
             image.thumbnail((1440, 1440), Image.Resampling.LANCZOS)
-            return Response(encode(image, "JPEG"), media_type="image/jpeg")
+            headers = {"X-Elecare-Partial-Note": "1"} if values["partialNote"] else {}
+            return Response(encode(image, "JPEG"), media_type="image/jpeg", headers=headers)
         return update(db, row, values, encode(image, "PNG"), thumbnail(image))
 
 
@@ -569,7 +619,13 @@ def note(body: NewNote):
                 raise HTTPException(422, str(exc)) from exc
             if glyphs is not None:
                 layer = encode(glyphs, "PNG")
-        values = {"text": text, "box": body.box}
+        current = photo(row)
+        extent = note_extent(current)
+        values = {"text": text, "box": body.box, "noteBox": extent}
+        if not current["edited"]:
+            values["originalText"] = text
+        if body.box and not extent and (current["hasNote"] or layer):
+            values["noteBox"] = body.box
         if layer:
             values["hasNote"] = True
         item = update(db, row, values)
@@ -638,6 +694,7 @@ def note_export(station: str):
 
 class Export(BaseModel):
     ids: list[str] | None = None
+    versions: dict[str, int] | None = None
     original: bool = False
     approvedOnly: bool = False
 
@@ -654,6 +711,10 @@ def download(station: str, body: Export):
             if len(photos) != len(ids):
                 raise HTTPException(409, "Danh sách ảnh đã thay đổi. Hãy tải lại trang.")
             notes = [n for n in notes if n["photo"] in ids]
+        # Compare before filtering, inside the same read transaction as the
+        # image bytes and both CSVs. Older clients may omit the snapshot.
+        if body.versions is not None and body.versions != {p["id"]: p["version"] for p in photos}:
+            raise HTTPException(409, "Ảnh đã thay đổi. Hãy kiểm tra lại danh sách trước khi xuất.")
         if body.approvedOnly:
             photos = [item for item in photos if item["approved"]]
             ids = {item["id"] for item in photos}

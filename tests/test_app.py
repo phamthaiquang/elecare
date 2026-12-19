@@ -132,6 +132,90 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(app.library(self.station)["photos"], [edited | {"searchText": None}])
         self.assert_error(409, app.index_photo, key, region)
 
+    def test_search_result_survives_approval_and_label_change(self):
+        photo = self.upload(camera_photo()[0])
+        key = photo["id"]
+        text = app.index_photo(key, app.Region(version=1))["text"]
+        for version, approved in enumerate((True, False), start=1):
+            result = app.labels(key, app.Labels(
+                version=version, categories=["08"], angles=["08C"], approved=approved
+            ))
+            self.assertEqual(result["searchText"], text)
+            self.assertEqual(result, app.library(self.station)["photos"][0])
+
+    def test_partial_erase_after_saving_one_line_keeps_full_note_bounds(self):
+        image = Image.new("RGB", (456, 608), "navy")
+        p = self.upload(image)
+        full = [0.44, 0.02, 0.54, 0.24]
+        text = "11/04/2032 12:34:56\n+00.123456 +000.987654\n120° E\nB.XYZ00042"
+        p = app.edit(p["id"], app.Edit(version=1, action="stamp", box=full, text=text))
+        line = [0.44, 0.02, 0.54, 0.055]
+        saved = self.save(p, text.splitlines()[0], box=line, useLayer=True)
+        self.assertEqual(saved["note"]["box"], line)
+        self.assertEqual(saved["photo"]["noteBox"], full)
+        key = p["id"]
+        part = app.Edit(version=3, action="erase", mode="area", box=line)
+        self.assertEqual(app.preview(key, part).headers["X-Elecare-Partial-Note"], "1")
+        p = app.edit(key, part)
+        self.assertTrue(p["partialNote"] and p["hasNote"])
+        self.assertEqual(p["box"], full)
+        self.assert_stamp_blocked(p, text=text, box=full)
+        self.assert_error(409, app.collection, key, app.Collection(version=4, hasNote=False))
+        p = app.edit(key, app.Edit(version=4, action="erase", mode="area", box=full))
+        self.assertFalse(p["partialNote"] or p["hasNote"])
+        app.edit(key, app.Edit(version=5, action="stamp", text=text, box=full))
+
+    def test_export_checks_snapshot_before_filter_and_checks_entire_selection(self):
+        p = self.upload(cabinet())
+        other = self.upload(Image.new("RGB", (320, 240), "navy"))
+        key = p["id"]
+        ids = [key, other["id"]]
+        labels = app.Labels(version=1, categories=["08", "12"], angles=["08C", "12A"], approved=True)
+        app.labels(key, labels)
+        for version, approved in [(2, True), (3, False)]:
+            versions = {key: version, other["id"]: 1}
+            app.labels(key, app.Labels(version=version, categories=["04"], angles=["04A"], approved=approved))
+            for only in (True, False):
+                body = app.Export(ids=ids, versions=versions, approvedOnly=only)
+                self.assert_error(409, app.download, self.station, body)
+        incomplete = app.Export(ids=ids, versions={key: 4})
+        self.assert_error(409, app.download, self.station, incomplete)
+        snapshot = app.Export(ids=ids, versions={key: 4, other["id"]: 1})
+        target = app.create_station(app.NewStation(name="Đích"))["id"]
+        app.move(self.station, app.Move(target=target, versions={key: 4}))
+        self.assert_error(409, app.download, self.station, snapshot)
+        app.remove(self.station, app.Selection(versions={other["id"]: 1}))
+        self.assert_error(409, app.download, self.station, app.Export(ids=[other["id"]], versions={other["id"]: 1}))
+
+    def test_original_and_current_notes_are_separate_across_reset(self):
+        box = [0.4, 0.03, 0.58, 0.3]
+        for index, initial in enumerate(("", "Gốc")):
+            p = self.upload(Image.new("RGB", (500, 400), ("navy", "teal")[index]))
+            key = p["id"]
+            raw = app.file(key, "original").body
+            if initial:
+                p = self.save(p, initial, box=box)["photo"]
+            cats = ["08", "12"] if index else ["08"]
+            p = app.labels(key, app.Labels(version=p["version"], categories=cats, angles=[], approved=True))
+            for action, expected in ((None, initial), ("erase", ""), ("stamp", "Mới"), ("reset", initial)):
+                if action:
+                    p = app.edit(key, app.Edit(
+                        version=p["version"], action=action, mode="area", box=box, text="Mới"
+                    ))
+                for original in (True, False):
+                    export = app.Export(ids=[key], versions={key: p["version"]}, original=original)
+                    result = app.download(self.station, export)
+                    self.addCleanup(Path(result.path).unlink, missing_ok=True)
+                    with ZipFile(result.path) as z:
+                        rows = list(csv.DictReader(StringIO(z.read("phan-loai.csv").decode("utf-8-sig"))))
+                        self.assertEqual(len(rows), 1)
+                        self.assertEqual(rows[0]["Ghi chú"], initial if original else expected)
+                        self.assertEqual(len(z.namelist()), len(cats) + 2)
+                        if original:
+                            for name in z.namelist():
+                                if not name.endswith(".csv"):
+                                    self.assertEqual(z.read(name), raw)
+
     def test_move_rolls_back_photos_and_notes_then_succeeds_together(self):
         other = app.create_station(app.NewStation(name="Trạm đích"))["id"]
         saved = self.save(self.upload(cabinet()), "Ghi chú")
