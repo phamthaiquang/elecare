@@ -8,9 +8,9 @@ Kỹ thuật viên chụp ảnh và scan PDF tại trạm. Khi về nhà, mở E
 
 ## Luồng và phạm vi
 
-1. **Giai đoạn 1, Elecare web:** Người dùng chọn một thư mục nhận riêng trên Google Drive for desktop (chế độ stream). Cũng hỗ trợ thư mục thường để kiểm thử. Tạm thời người dùng tự đưa ảnh/PDF vào Drive. Tiến trình Elecare trên máy đọc một chiều lúc mở ứng dụng và quét định kỳ trong khi chạy; có nút quét lại để xử lý sự cố, không phải bước bắt buộc. Không cần mở cổng, triển khai công khai hay thuê server.
-2. **Giai đoạn 2, app iPhone riêng:** Chọn trạm và kỳ một lần, sau đó chụp ảnh, scan A4 (xem lại và lưu PDF nhiều trang), hoặc mở Google Maps từ tọa độ đã xác minh. Xếp hàng vào bộ nhớ cục bộ khi mất mạng, gửi đến thư mục Drive đã cấp quyền khi có kết nối bằng OAuth và tải tiếp khi phù hợp. Hiển thị trạng thái từng tệp và cho phép thử lại. Kiểm thử nền trên iPhone thật; không hứa gửi khi người dùng buộc đóng app. Không phụ thuộc giai đoạn 2 để hoàn thành giai đoạn 1.
-3. **VOMS ngoài phạm vi cả hai giai đoạn:** Ảnh xuất hiện trong Elecare, không tự xuất hiện trên VOMS. Không gọi VOMS, không nhận phiếu, không tick, không upload và không Hoàn công. Tích hợp VOMS là việc riêng sau khi bước duyệt đã ổn định.
+1. **Giai đoạn 1 – Hộp ảnh Drive trên Elecare web.** Người dùng chọn một thư mục nhận riêng trên Google Drive for desktop (chế độ stream) hoặc thư mục thường để kiểm thử. Người dùng tự đưa ảnh và PDF vào Drive. Elecare trên Windows đọc một chiều khi mở ứng dụng và quét định kỳ trong khi chạy. Có thể quét lại thủ công khi gặp sự cố. Không cần mở cổng, triển khai công khai hay thuê máy chủ. Giai đoạn này không gọi VOMS, nhận phiếu, đánh dấu hạng mục, tải tệp lên VOMS hay thực hiện Hoàn công.
+2. **Giai đoạn 2 – Tích hợp VOMS.** Sau khi quy trình nhập và duyệt hồ sơ trên Elecare ổn định, ưu tiên tích hợp VOMS ngay trên Windows. Chỉ gửi ảnh và biên bản đã được người dùng duyệt đúng trạm và kỳ. Việc quét Drive không tự kích hoạt gửi hồ sơ. Hai giai đoạn đầu có thể hoàn thành độc lập với app iPhone.
+3. **Giai đoạn 3 – App iPhone riêng.** Phát triển sau khi hoàn thành tích hợp VOMS. Kỹ thuật viên chọn trạm và kỳ một lần, sau đó chụp ảnh, scan A4 (xem lại và lưu PDF nhiều trang) hoặc mở Google Maps từ tọa độ đã xác minh. Khi mất mạng, app xếp tệp vào hàng đợi trên máy. Khi có mạng, app dùng OAuth để gửi tệp đến thư mục Drive đã cấp quyền và tiếp tục lượt tải dở khi có thể. Hiển thị trạng thái từng tệp và cho phép thử lại. Kiểm thử gửi nền trên iPhone thật. Không bảo đảm gửi tệp khi người dùng buộc đóng app.
 
 ## Màn hình Hộp ảnh Drive
 
@@ -27,12 +27,12 @@ Kỹ thuật viên chụp ảnh và scan PDF tại trạm. Khi về nhà, mở E
 - Giữ SQLite và dữ liệu đang chỉnh sửa trên ổ cục bộ, không đặt database trong thư mục đồng bộ Drive. Không tự di chuyển, đổi tên hay xóa tệp Drive; việc dọn bộ nhớ iPhone là tính năng riêng, chỉ dọn bản tạm sau khi xác minh bản sao từ xa. Khi mất kết nối Drive, giữ nguyên hồ sơ đã nhập.
 - Kiểm thử với dữ liệu giả: không commit hình thực địa, tài liệu nội bộ, token, ảnh ví dụ thật hoặc thông tin đăng nhập.
 
-## Tiêu chí nghiệm thu cho Codex
+## Tiêu chí nghiệm thu giai đoạn 1
 
 - [ ] Thử một trạm với 48 ảnh và 2 PDF; laptop tắt lúc ảnh được thêm vào nguồn. Bật lại và mở app: thấy đủ 48 ảnh và 2 PDF ở **Chờ duyệt**, có thể mở được; Drive không đổi.
 - [ ] Thử mất mạng, Drive chưa sẵn sàng, tệp chưa đủ và restart giữa lúc nhập. Các tệp đã xác minh giữ nguyên; phần chưa hoàn tất được xử lý tiếp, không báo thành công sớm.
 - [ ] Đổi tên ảnh đã nhập không sinh bản trùng; tệp trùng tên nhưng nội dung khác không bị bỏ sót. Hai kỳ cùng mã và hai hồ sơ cùng kỳ không được gán nhầm.
 - [ ] Giao diện phân biệt ảnh mới/đã nhập/chờ/lỗi, giữ nguyên chỉnh sửa thủ công và hiển thị tình trạng BBBD/BBKK. Kiểm thử bằng trình duyệt và một lượt với Drive for desktop thật trên Windows; ghi rõ phần chưa kiểm chứng.
-- [ ] Không gọi VOMS, không xóa tệp nguồn; báo cáo kết quả từng ca và lỗi còn lại. Chưa phát hành tự động.
+- [ ] Xác minh quét Drive không gọi VOMS và không xóa tệp nguồn. Báo cáo kết quả từng ca và lỗi còn lại. Chưa phát hành tự động.
 
 Tham khảo: [Google Drive for desktop](https://support.google.com/drive/answer/13401938), [Drive API: tải lên tiếp nối](https://developers.google.com/workspace/drive/api/guides/manage-uploads?hl=vi), [Apple: chuyển tệp nền](https://developer.apple.com/documentation/foundation/urlsessionconfiguration/background%28withidentifier%3A%29).
