@@ -45,27 +45,42 @@ Từ checkout đã cài thư viện, tăng phiên bản trong `package.json` và
 
 Commit mã nguồn cùng hai tệp phát hành, sau đó gắn tag `vX.Y.Z` khớp với phiên bản vừa tạo. Đẩy tag cùng commit lên `main` bằng `git push --atomic origin HEAD:main refs/tags/vX.Y.Z`. Trình cài đọc `release.json` trên `main` và tải mã nguồn chính xác theo tag. Luôn tạo tag mới cho mỗi bản phát hành.
 
-## Quản lý ảnh theo trạm
+## Kho hồ sơ theo kỳ
 
-Mỗi bộ ảnh của phiên bản cũ xuất hiện trong **Thư mục trạm**. Tạo thư mục theo mã trạm và kỳ bảo dưỡng, ví dụ `B.HCM00001 T12`. Bạn có thể đổi tên, thêm ảnh hoặc chọn nhiều ảnh và dùng **Chuyển thư mục**. Các note đã lưu gắn với ảnh nguồn cũng đi theo ảnh. Nếu thư mục đích có ảnh trùng, cả lần chuyển sẽ dừng để bạn kiểm tra.
+Phần này mô tả nhánh phát triển. Bộ cài trên `main` vẫn lấy bản phát hành đã gắn tag. Để chạy thử từ mã nguồn, dùng các lệnh phát triển ở trên. Sao lưu thư mục dữ liệu trước khi thử với thư viện cũ. Xem [các ca kiểm thử và cách khôi phục](docs/qa/workspace.md).
 
-Dùng **Tải ảnh lên** để nhập JPG, PNG, WebP, thư mục hoặc ZIP. Bạn cũng có thể kéo thả hoặc dán bằng Ctrl+V. Mỗi ảnh tối đa 32 MB và 40 megapixel. Tìm kiếm bỏ qua dấu tiếng Việt, dấu chấm và khoảng trắng. Khi cần, ứng dụng đọc chữ trên các ảnh có note chưa được lập chỉ mục. Chữ nhận dạng để tìm kiếm được lưu riêng với nội dung bạn đã kiểm tra.
+1. Trong **Kho hồ sơ**, tìm theo mã trạm hoặc lọc kỳ và loại trạm. Dùng **Tạo hồ sơ** để nhập mã đầy đủ, kỳ bắt đầu và kết thúc, lần bảo dưỡng, số tủ, ngày bảo dưỡng và mã phiếu nếu đã xác nhận. Kiểm tra lại thông tin ở bước xem trước. Cùng một mã có thể có nhiều kỳ và nhiều lượt.
+2. Thư mục cũ nằm ở **Cần xác nhận kỳ và lần bảo dưỡng**. Chọn **Gán kỳ**, xem lại ánh xạ và xác nhận. Mã, loại trạm, kỳ và lần sẽ được cố định để tránh nhập nhầm. Album giữ ID ban đầu, các ảnh và ghi chú vẫn ở cùng vị trí.
+3. Mở một lần bảo dưỡng. **Tải ảnh lên** nhận JPG, PNG, WebP, HEIC/HEIF, PDF, thư mục và ZIP. Giới hạn mỗi tệp 32 MB, mỗi ảnh tĩnh 40 megapixel, mỗi PDF 300 trang và không khóa. Khi chuyển ảnh giữa các hồ sơ, Elecare bỏ liên kết tủ, trạng thái duyệt và mẫu học của ảnh, giữ nhãn làm việc để đối chiếu.
+4. Mở từng PDF, kiểm tra trang và chọn **BBBD** hoặc **BBKK** trước khi duyệt. Tên tệp chỉ gợi ý loại biên bản. Có thể đặt BBKK thành **Không áp dụng** trong thông tin hồ sơ.
 
-## Lấy, xóa và ghép note
+### Hộp ảnh Drive
 
-1. Trong **Note**, mở ảnh nguồn và chọn **Đọc vùng chọn**. Kéo khung để giới hạn phần chữ cần đọc. Bỏ khung để tìm tự động hoặc chọn **Tự tìm lại**. Kiểm tra ngày giờ, GPS, hướng và mã trạm. Cảnh báo giúp phát hiện định dạng sai nhưng không xác nhận thông tin thực tế.
-2. Bật **Lưu cả nét chữ gốc trong khung** rồi **Lưu vào kho note**. Sau khi đổi khung, hãy đọc lại hoặc sửa và xác nhận văn bản nhập tay. Nếu tách được chữ trắng và bóng trên nền trong suốt, kho lưu cả lớp chữ và nội dung OCR. Sửa văn bản OCR không sửa nét chữ gốc. Nếu không tách được lớp chữ, ứng dụng chỉ lưu văn bản và khung. Với note cũ từ 1.1.x, hãy mở lại ảnh nguồn, khoanh đúng vùng rồi lưu lại để có lớp chữ.
-3. Chọn ảnh đích rồi **Xóa note**. Kiểm tra từng khung trước khi áp dụng. **Chỉ xóa chữ** ước tính nền dưới nét chữ. **Xóa cả vùng** ước tính lại nền của toàn bộ khung. Khi chỉ xóa một phần, ảnh vẫn ở **Ảnh có note** và chưa thể ghép. Trong lô có cả hai kết quả, ứng dụng chọn lại các ảnh cần xử lý tiếp. Dùng **Chọn toàn bộ note**, xem trước và kiểm tra ở 4× trước khi ghép.
-4. Nhấn **Ghép note**, chọn note đã lưu. **Nét chữ gốc** dùng lớp ảnh đã tách. **Văn bản OCR** dùng chữ có thể chỉnh sửa. Khung được lưu theo tỷ lệ chiều rộng và chiều cao của ảnh nguồn. Khi ảnh khác tỷ lệ, mặc định ứng dụng giữ hình dạng nét chữ trong khung và căn về góc gần nhất. Bỏ chọn **Giữ tỷ lệ nét chữ trong khung** nếu muốn kéo lớp chữ vừa cả hai chiều.
-5. Kiểm tra từng ảnh ở **Xem trước** rồi ghép. Ảnh còn note cũ cần xóa note trước. Thời gian và vị trí đã ghép là thông tin từ ảnh nguồn. Bản gốc vẫn có thể khôi phục trong **Note**.
+Trên máy chạy Elecare, mở **Drive → Chọn thư mục** và chọn riêng thư mục nhận đã đồng bộ bằng Google Drive for desktop. Giữ SQLite ở ổ cục bộ, ngoài Drive. Có thể đặt biến môi trường `ELECARE_INBOX` thành đường dẫn tuyệt đối tới thư mục thử riêng trước khi khởi động. Biến này có ưu tiên cao hơn lựa chọn trong ứng dụng. Không cần token Drive.
 
-## Phân loại và học từ nhãn đã sửa
+- Đặt tệp trực tiếp trong thư mục con, ví dụ `B.HCM00001_2026-12_2027-01_L1`. Hậu tố `_L1` chỉ lần bảo dưỡng. Nếu bỏ hậu tố, tự nhập chỉ hoạt động khi mã và kỳ khớp duy nhất hoặc đã ghi nhớ lựa chọn cho thư mục đó.
+- Elecare quét khi khởi động, mỗi phút và khi bấm **Quét lại**. Nếu muốn kiểm tra từng tệp trước, tắt **Tự nhập** trước khi chọn thư mục. Tệp chưa rõ đích nằm trong **Cần xác nhận**. Chỉ ghi nhớ đích khi cả thư mục dành riêng cho một lần bảo dưỡng. Tệp đã nhập được giữ khi Drive mất kết nối.
+- Đổi tên tệp trong cùng thư mục không tạo thêm bản gốc. Tệp trùng nội dung ở hồ sơ khác cần xác nhận. Khi tệp chưa tải đủ hoặc lỗi, đợi đồng bộ xong rồi quét lại. Ứng dụng chỉ đọc nguồn, không dọn tệp trên Drive.
 
-Trong **Phân loại**, đối chiếu ảnh với hạng mục và góc chụp VOMS rồi lưu hoặc duyệt. Khi bạn sửa nhãn và lưu, Elecare thêm hoặc cập nhật một mẫu trong SQLite trên máy. Mẫu gồm đặc trưng của ảnh gốc do MobileNetV2 tính và các nhãn đã sửa. Bộ phân loại láng giềng gần nhất dùng mẫu này cho ảnh nhập sau ở mọi thư mục. Điểm V03 giữ nguyên. Nếu độ tương đồng cosin dưới 0,90 hoặc hai nhóm nhãn dẫn đầu cách nhau dưới 0,03, ứng dụng dùng gợi ý V03.
+### Duyệt ảnh và chuẩn bị gửi
 
-Số mẫu hiện ở thanh công cụ. Xóa ảnh hoặc gỡ hết nhãn có thể học sẽ xóa mẫu của ảnh đó. Ảnh minh họa và hai mục biên bản 11, 14 không dùng để học. Dữ liệu học ở lại máy và được sao lưu cùng thư viện khi cập nhật. Ảnh mới vẫn cần duyệt thủ công. Chỉnh sửa điểm ảnh đưa ảnh về trạng thái chờ duyệt.
+Nhập số tủ theo BBKK hoặc xác nhận bằng tay. Trong **Kiểm tra góc chụp**, chọn nhóm toàn trạm hoặc từng tủ và xác nhận thiết bị. Khi có thiết bị, ứng dụng phân biệt thiếu ảnh, có ảnh chờ kiểm tra và đã đủ minh chứng. Chọn đúng tủ trong trình duyệt ảnh. Có thể liên kết một ảnh với nhiều hạng mục. **Đổi hạng mục** trên thanh chọn thay nhãn làm việc cho cả lô.
 
-**Xuất ảnh** tạo ZIP theo hạng mục kèm CSV. Trong `phan-loai.csv`, **Ghi chú** theo phiên bản ảnh được xuất. Nếu thiếu nội dung của bản gốc, ô này để trống và **Nguồn ghi chú** ghi **Chưa trích xuất**. Tệp `ghi-chu.csv` liệt kê note đã lưu trong kho theo ảnh nguồn. Tùy chọn **Chỉ xuất ảnh đã duyệt** cũng lọc hai bảng. Nếu ảnh đã thay đổi ở tab khác, ứng dụng dừng xuất và tải lại danh sách để bạn kiểm tra trước khi tải ZIP.
+Mở **Chuẩn bị gửi** để tính gợi ý V03 và xem trước ảnh, PDF đã duyệt theo đúng lần bảo dưỡng. Đối chiếu mã trạm, kỳ, lần và mã phiếu. Bản này chỉ xem trước cục bộ, chưa gửi VOMS hay thực hiện Hoàn công.
+
+**Duyệt nhãn** chỉ xác nhận nhãn cho hồ sơ. **Lưu nháp** và **Duyệt nhãn** đều giữ nguyên mẫu AI đang dùng, kể cả khi đổi hạng mục. **Bỏ duyệt** ảnh sẽ gỡ cả mẫu huấn luyện của ảnh đó.
+
+Để dạy AI, nhấp chuột phải vào hồ sơ hoặc dùng nút menu rồi chọn **Thêm mẫu huấn luyện**. Mở một ảnh đã duyệt, chọn riêng hạng mục và góc muốn dùng rồi bấm **Xác nhận mẫu huấn luyện**. Có thể dùng một phần nhãn đã duyệt. **Xác nhận thay mẫu** cập nhật cùng một mẫu. **Gỡ mẫu khỏi AI** giữ nguyên trạng thái duyệt hồ sơ. Ảnh minh họa, PDF và hạng mục biên bản 11, 14 không dùng để học. Mẫu tự tạo từ bản cũ được cách ly khi nâng cấp, nhãn hồ sơ được giữ lại.
+
+### Note và hoàn tác
+
+Chọn **Note** hoặc mở Note trong từng ảnh. Ctrl+V hiển thị bản xem trước tạm, chọn hồ sơ đích và bấm nhập mới lưu ảnh. Có thể khoanh vùng chữ gốc để đọc OCR, đối chiếu và lưu bản chép vào kho note. Tìm kiếm bỏ qua dấu tiếng Việt, dấu chấm và khoảng trắng.
+
+Lọc **Ảnh có note** hoặc **Ảnh không có note**, chọn ảnh, bấm **Ghi chú**, viết nội dung bổ sung và chọn khung trên ảnh. Có thể lưu mẫu gồm chữ và vị trí khung. Không lấy ngày chụp, tọa độ hoặc mã trạm từ ảnh khác. Kiểm tra các ảnh ở **Xem trước** rồi áp dụng. **Gỡ lớp** chỉ bỏ ghi chú Elecare. Thao tác thêm, thay hoặc gỡ lớp đưa bản xem về chờ duyệt. Với ảnh đã sửa trên bản cũ, hãy kiểm tra và khôi phục bản gốc trước khi dùng lớp mới.
+
+**Hoàn tác lô** khôi phục lô gần nhất trong hồ sơ, gồm cả lô đổi hạng mục. Nếu một ảnh đã bị sửa, chuyển hoặc xóa sau đó, toàn bộ thao tác hoàn tác sẽ dừng.
+
+**Xuất ảnh** tạo ZIP theo hạng mục kèm CSV. Bản xuất có lớp Elecare kèm ảnh gốc và cột ghi chú bổ sung riêng trong `phan-loai.csv`. Ngày chụp theo EXIF và thời điểm nhập được ghi riêng nếu có. Nếu thiếu nội dung của bản gốc, ô này để trống và **Nguồn ghi chú** ghi **Chưa trích xuất**. Tệp `ghi-chu.csv` liệt kê note đã lưu trong kho theo ảnh nguồn. Tùy chọn **Chỉ xuất ảnh đã duyệt** cũng lọc hai bảng. Nếu ảnh đã thay đổi ở tab khác, ứng dụng dừng xuất và tải lại danh sách để bạn kiểm tra trước khi tải ZIP.
 
 Để xóa hẳn ảnh đã chọn, mở **Thao tác khác** trên thanh chọn, chọn **Xóa ảnh đã chọn** và kiểm tra số lượng trước khi xác nhận.
 

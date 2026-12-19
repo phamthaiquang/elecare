@@ -58,6 +58,8 @@ import { matchesQuery, searchableOCR, searchKey } from './search'
 import { Folders, MoveDialog } from './Folders'
 import Import from './Import'
 import Batch from './Batch'
+import { CasePanel, Desk, caption, period } from './Workspace'
+import Inbox from './Inbox'
 import Update from './Update'
 
 const symbols = [
@@ -109,7 +111,11 @@ const shortNames = [
   'Biên bản bảo dưỡng',
 ]
 const groupNames: Record<string, string> = {
-  folders: 'Thư mục trạm',
+  folders: 'Kho hồ sơ',
+  inbox: 'Hộp ảnh Drive',
+  albums: 'Thư mục cũ',
+  prepare: 'Chuẩn bị gửi',
+  training: 'Duyệt mẫu huấn luyện',
   all: 'Thư viện ảnh',
   noteAll: 'Tất cả ảnh',
   with: 'Ảnh có note',
@@ -118,7 +124,7 @@ const groupNames: Record<string, string> = {
 }
 const statusNames = ['Tất cả', 'Chờ duyệt', 'Đã duyệt', 'Chưa phân loại']
 type EditorTab = 'classify' | 'note' | 'extract'
-type Dialog = 'guide' | 'import' | 'export' | 'erase' | 'stamp' | 'remove' | 'move' | 'more'
+type Dialog = 'guide' | 'import' | 'export' | 'erase' | 'stamp' | 'remove' | 'move' | 'more' | 'labels'
 type EditState = { id: string; tab: EditorTab; order: string[] }
 
 function Modal({ title, close, children }: PropsWithChildren<{ title: string; close: () => void }>) {
@@ -179,6 +185,7 @@ function TagLine({ photo }: { photo: Photo }) {
     <span className="category" style={{ color: colors[index] }}>
       <Icon />
       <span className="truncate">{shortNames[index] || 'Chưa phân loại'}</span>
+      {photo.cabinet && <b>Tủ {photo.cabinet}</b>}
       {photo.categories.length > 1 && <b>+{photo.categories.length - 1}</b>}
     </span>
   )
@@ -187,7 +194,9 @@ function TagLine({ photo }: { photo: Photo }) {
 function App() {
   const [library, setLibrary] = useState<Library>()
   const [failure, setFailure] = useState('')
-  const [group, setGroup] = useState('all')
+  const [group, setGroup] = useState('folders')
+  const [proposals, setProposals] = useState<Partial<Photo>[]>([])
+  const [preparing, setPreparing] = useState(false)
   const [status, setStatus] = useState(0)
   const [query, setQuery] = useState('')
   const [list, setList] = useState(false)
@@ -241,8 +250,32 @@ function App() {
     }
   }
   useEffect(() => {
-    void load(localStorage.getItem('elecare.station') || undefined)
+    void load(localStorage.getItem('elecare.station') || undefined, 'folders')
   }, [])
+
+  // A startup scan may finish after the initial library response.
+  useEffect(() => {
+    if (group !== 'folders' || !library) return
+    let active = true
+    let observed: string | null | undefined
+    async function refresh() {
+      try {
+        const state = await api<{ scanned: string | null; busy: boolean; folder: string | null }>(
+          '/inbox?summary=true',
+        )
+        if (!active || !state.folder || state.busy || !state.scanned || state.scanned === observed) return
+        observed = state.scanned
+        await load(library?.station.id, 'folders', true)
+      } catch {
+        /* The inbox itself reports connection errors. */
+      }
+    }
+    const timer = setInterval(refresh, 5000)
+    return () => {
+      active = false
+      clearInterval(timer)
+    }
+  }, [group, library?.station.id])
 
   // Fill the searchable OCR cache lazily for existing and new photos.
   // This does not save a note or replace the user's text.
@@ -254,7 +287,7 @@ function App() {
       !search ||
       library.station.demo ||
       group === 'notes' ||
-      group === 'folders' ||
+      ['folders', 'albums', 'inbox'].includes(group) ||
       group === 'without' ||
       matchesQuery(search, library.station.name)
     )
@@ -330,6 +363,30 @@ function App() {
     }
   }, [dialog, edited])
 
+  const reviewMode = group === 'prepare' || group === 'training'
+  const stamp = reviewMode ? library?.photos.map((p) => p.id + p.version).join(',') : ''
+  useEffect(() => {
+    let active = true
+    setProposals([])
+    setPreparing(false)
+    if (reviewMode && library && !library.station.demo) {
+      setPreparing(true)
+      api<Partial<Photo>[]>('/dossiers/' + library.station.id + '/suggest', {})
+        .then((rows) => {
+          if (active) setProposals(rows)
+        })
+        .catch((e) => {
+          if (active) notify(message(e))
+        })
+        .finally(() => {
+          if (active) setPreparing(false)
+        })
+    }
+    return () => {
+      active = false
+    }
+  }, [reviewMode, library?.station.id, stamp])
+
   if (failure || !library)
     return (
       <div className="startup">
@@ -342,7 +399,33 @@ function App() {
       </div>
     )
 
-  const { photos, categories, station, stations, notes } = library
+  const { categories, station, stations, notes } = library
+  const byId = new Map(proposals.map((s) => [s.id, s]))
+  const photos = reviewMode
+    ? library.photos
+        .map((p) => {
+          const hint = byId.get(p.id)
+          return hint && hint.version === p.version ? { ...p, ...hint } : p
+        })
+        .sort(
+          (a, b) =>
+            Number(a.approved) - Number(b.approved) ||
+            Number(!!a.angles.length) - Number(!!b.angles.length) ||
+            (a.cabinet ?? 0) - (b.cabinet ?? 0),
+        )
+    : library.photos
+  const inbox = group === 'inbox'
+  const albums = group === 'albums'
+  async function undo() {
+    if (!library?.undo) return
+    try {
+      await api('/dossiers/' + station.id + '/undo/' + library.undo.token, {})
+      await load(station.id, group, true)
+      notify('Đã hoàn tác lô vừa sửa.')
+    } catch (e) {
+      notify(message(e))
+    }
+  }
   const current = categories.find((c) => c.id === group)
   const noteView = group === 'notes'
   const folderView = group === 'folders'
@@ -519,13 +602,13 @@ function App() {
       <button
         key={id}
         className={group === id ? 'nav active' : 'nav'}
-        onClick={() => filter(id)}
+        onClick={() => (id === 'folders' ? load(station.id, 'folders') : filter(id))}
         aria-current={group === id ? 'page' : undefined}
         title={groupNames[id] || categories[Number(id) - 1]?.name}
       >
         <Icon />
         <span>{groupNames[id] || shortNames[Number(id) - 1]}</span>
-        <small>{count}</small>
+        {id !== 'inbox' && <small>{count}</small>}
       </button>
     )
   }
@@ -559,10 +642,30 @@ function App() {
           </button>
         </div>
         <nav>
-          {nav('folders', FolderIcon, stations.length)}
+          {nav('folders', FolderIcon, stations.filter((s) => s.profile).length)}
+          {nav('inbox', CloudUpload, 0)}
           {nav(noteMode ? 'noteAll' : 'all', Images, photos.length)}
           <div className="rule" />
-          {noteMode ? (
+          {folderView || inbox || albums ? (
+            <>
+              <h3>Hồ sơ gần đây</h3>
+              {stations
+                .filter((s) => s.profile)
+                .slice(0, 8)
+                .map((s) => (
+                  <button key={s.id} className="nav recent" title={caption(s)} onClick={() => load(s.id)}>
+                    <FolderOpen />
+                    <span>
+                      {s.profile?.code}
+                      <small>
+                        {s.profile && period(s.profile)} · Lần {s.profile?.visit}
+                      </small>
+                    </span>
+                  </button>
+                ))}
+              {nav('albums', Images, stations.filter((s) => !s.profile && !s.demo).length)}
+            </>
+          ) : noteMode ? (
             <>
               <h3>Quản lý note</h3>
               {nav('with', StickyNote, withNote)}
@@ -600,20 +703,26 @@ function App() {
               aria-expanded={popup === 'station'}
             >
               <FolderOpen />
-              <span className="truncate">{station.name}</span>
+              <span className="truncate">
+                {folderView
+                  ? 'Kho hồ sơ'
+                  : inbox
+                    ? 'Hộp ảnh Drive'
+                    : caption(stations.find((s) => s.id === station.id) ?? station)}
+              </span>
               <ChevronDown />
             </button>
             {popup === 'station' && (
               <div className="popover station-pop">
                 <button onClick={() => filter('folders')}>
                   <FolderIcon />
-                  Quản lý thư mục trạm
+                  Kho hồ sơ
                 </button>
                 <h4>Chuyển thư mục</h4>
                 {stations.map((s) => (
                   <button key={s.id} onClick={() => load(s.id, noteMode ? 'noteAll' : 'all')}>
                     <FolderOpen />
-                    <span className="truncate">{s.name}</span>
+                    <span className="truncate">{caption(s)}</span>
                     {s.id === station.id && <Check />}
                   </button>
                 ))}
@@ -641,20 +750,26 @@ function App() {
         </header>
         <div className="tools-strip">
           <div className="work-modes" role="group" aria-label="Không gian làm việc">
-            <button aria-pressed={folderView} onClick={() => filter('folders')}>
+            <button aria-pressed={folderView} onClick={() => load(station.id, 'folders')}>
               <FolderIcon />
-              Thư mục<span> trạm</span>
+              Kho hồ sơ
             </button>
-            <button aria-pressed={!folderView && !noteMode} onClick={() => filter('all')}>
-              <Tag />
-              Phân loại
+            <button aria-pressed={inbox} onClick={() => filter('inbox')}>
+              <CloudUpload /> Drive
+            </button>
+            <button
+              aria-pressed={!folderView && !noteMode && !inbox && !albums}
+              onClick={() => filter('all')}
+            >
+              <Images />
+              Hồ sơ
             </button>
             <button aria-pressed={noteMode} onClick={() => filter('noteAll')}>
               <NotebookText />
               Note
             </button>
           </div>
-          {!folderView && !noteMode && (
+          {!folderView && !noteMode && !inbox && !albums && (
             <div className="menu-wrap" data-menu>
               <button
                 className="learning-info"
@@ -669,12 +784,15 @@ function App() {
               </button>
               {popup === 'learn' && (
                 <div className="popover learning-pop">
-                  <strong>Học từ ảnh đã sửa nhãn</strong>
+                  <strong>Học từ mẫu đã xác nhận</strong>
                   <p>
-                    Mỗi lần bạn lưu thay đổi hạng mục hoặc góc chụp, Elecare cập nhật một mẫu trên máy này.
-                    Elecare dùng mẫu để gợi ý nhãn cho ảnh đủ giống được nhập sau ở mọi trạm.
+                    Duyệt nhãn chỉ cập nhật hồ sơ. Để dạy AI, mở menu thư mục, chọn Thêm mẫu huấn luyện rồi
+                    xác nhận các nhãn muốn dùng. Bỏ duyệt ảnh sẽ gỡ mẫu.
                   </p>
-                  <p>Ảnh minh họa và biên bản mục 11, 14 không dùng để học. Xóa ảnh sẽ xóa mẫu của ảnh đó.</p>
+                  <p>
+                    Ảnh minh họa và biên bản không dùng để học. {library.quarantined} mẫu cũ thiếu xác nhận
+                    huấn luyện đã được cách ly.
+                  </p>
                 </div>
               )}
             </div>
@@ -682,15 +800,51 @@ function App() {
         </div>
         <main>
           {folderView ? (
+            <Desk
+              stations={stations}
+              open={load}
+              importFiles={(id) => openImport([], id)}
+              albums={() => filter('albums')}
+            />
+          ) : inbox ? (
+            <Inbox
+              stations={stations}
+              open={(id) => void load(id)}
+              refresh={() => void load(station.id, 'inbox', true)}
+            />
+          ) : albums ? (
             <Folders
               stations={stations}
               current={station.id}
-              onOpen={(id) => void load(id)}
+              onOpen={load}
               onImport={(id) => openImport([], id)}
-              onRefresh={() => void load(station.id, 'folders')}
+              onRefresh={() => void load(station.id, 'albums')}
             />
           ) : (
             <>
+              {!noteMode && !station.demo && (
+                <CasePanel
+                  key={station.id}
+                  lib={library}
+                  preview={group === 'prepare'}
+                  prepare={() => filter('prepare')}
+                  reload={() => void load(station.id, group, true)}
+                />
+              )}
+              {reviewMode && (
+                <p className="desk-notice">
+                  {preparing
+                    ? 'Đang tính gợi ý từ ảnh gốc…'
+                    : group === 'training'
+                      ? 'Mở từng ảnh đã duyệt, chọn nhãn và xác nhận mẫu huấn luyện. AI chỉ học sau khi bạn xác nhận riêng.'
+                      : 'Ảnh chờ duyệt và chưa có góc được xếp trước. Duyệt hồ sơ không làm thay đổi mẫu huấn luyện.'}
+                </p>
+              )}
+              {library.undo && (
+                <button className="btn small undo" onClick={undo}>
+                  Hoàn tác lô {library.undo.action === 'labels' ? 'đổi hạng mục' : 'ghi chú'}
+                </button>
+              )}
               <div className="heading">
                 <h1>
                   {groupTitle}
@@ -704,11 +858,7 @@ function App() {
                     Xuất CSV
                   </a>
                 ) : (
-                  <button
-                    className="btn"
-                    disabled={!exporting.length}
-                    onClick={() => batch('export')}
-                  >
+                  <button className="btn" disabled={!exporting.length} onClick={() => batch('export')}>
                     <Download />
                     Xuất ảnh
                   </button>
@@ -816,7 +966,7 @@ function App() {
                             className="icon-btn"
                             aria-label="Xóa khỏi kho note"
                             onClick={async () => {
-                              if (!confirm('Xóa note này khỏi kho lưu trữ?')) return
+                              if (!confirm('Gỡ lớp này khỏi kho lưu trữ?')) return
                               try {
                                 await api('/notes/' + n.id, undefined, 'DELETE')
                                 setLibrary(
@@ -900,7 +1050,11 @@ function App() {
                           {noteMode ? (
                             <span className="category">
                               <StickyNote />
-                              {photo.hasNote ? 'Có note' : 'Không có note'}
+                              {photo.annotation
+                                ? 'Lớp Elecare'
+                                : photo.hasNote
+                                  ? 'Chữ trên ảnh'
+                                  : 'Không có note'}
                             </span>
                           ) : (
                             <TagLine photo={photo} />
@@ -922,7 +1076,7 @@ function App() {
                             <div className="popover card-menu">
                               <button onClick={() => openPhoto(photo, 'classify')}>
                                 <Tag />
-                                Phân loại
+                                Duyệt nhãn
                               </button>
                               <button onClick={() => openPhoto(photo, 'extract')}>
                                 <ScanText />
@@ -930,11 +1084,11 @@ function App() {
                               </button>
                               <button onClick={() => batch('erase', photo)}>
                                 <Eraser />
-                                Xóa note
+                                Gỡ lớp
                               </button>
                               <button onClick={() => batch('stamp', photo)}>
                                 <ImagePlus />
-                                Ghép note
+                                Ghi chú
                               </button>
                               {!station.demo && (
                                 <button onClick={() => batch('move', photo)}>
@@ -1008,24 +1162,17 @@ function App() {
                 </button>
                 <button onClick={() => batch('erase')}>
                   <Eraser />
-                  Xóa note
+                  Gỡ lớp
                 </button>
                 <button onClick={() => batch('stamp')}>
                   <ImagePlus />
-                  Ghép note
+                  Ghi chú
                 </button>
               </>
             ) : (
               <>
-                <button
-                  onClick={() => {
-                    openPhoto(selected[0], 'classify')
-                    if (selected.length > 1)
-                      setEdited({ id: selected[0].id, tab: 'classify', order: selected.map((p) => p.id) })
-                  }}
-                >
-                  <Tag />
-                  Phân loại
+                <button onClick={() => batch('labels')}>
+                  <Tag /> Đổi hạng mục
                 </button>
                 <button
                   onClick={() => {
@@ -1064,6 +1211,12 @@ function App() {
         <Editor
           key={editing.id}
           photo={editing}
+          trainable={group === 'training' && !station.demo ? library.trainable : undefined}
+          cabinets={library.profile?.cabinets ?? 0}
+          onLayer={(remove) => {
+            setEdited(undefined)
+            batch(remove ? 'erase' : 'stamp', editing)
+          }}
           initialTab={edited.tab}
           categories={categories}
           notes={notes}
@@ -1105,25 +1258,16 @@ function App() {
           }}
         />
       )}
-      {(dialog === 'erase' || dialog === 'stamp') && (
+      {(dialog === 'erase' || dialog === 'stamp' || dialog === 'labels') && selected.length > 0 && (
         <Batch
           key={dialog}
-          onErase={() => {
-            setSelection(selected.filter((p) => p.hasNote).map((p) => p.id))
-            setDialog('erase')
-          }}
           action={dialog}
+          lib={library}
           photos={selected}
-          notes={notes}
           onClose={close}
-          onDone={(updated, feedback) => {
+          onDone={(feedback) => {
             close()
-            replacePhotos(updated)
-            if (updated.length) {
-              const partial = updated.filter((p) => p.partialNote)
-              filter(dialog === 'erase' && !partial.length ? 'without' : 'with')
-              setSelection((partial.length ? partial : updated).map((p) => p.id))
-            }
+            void load(station.id, group, true)
             notify(feedback)
           }}
         />
@@ -1135,8 +1279,8 @@ function App() {
             duyệt. Mục 11 và 14 cần chọn thủ công.
           </p>
           <p>
-            Chọn một ảnh → Lấy note → kiểm tra chữ → Lưu vào kho. Chọn các ảnh đích → Xóa note. Trong bộ ảnh
-            không có note, chọn Ghép note rồi chọn nội dung đã lưu.
+            Chọn ảnh trong Note để đọc chữ gốc hoặc thêm lớp ghi chú Elecare. Xem trước rồi áp dụng. Gỡ lớp
+            chỉ tác động lên ghi chú đã thêm.
           </p>
           <div className="guides">
             {categories.map((c) => (
@@ -1178,8 +1322,8 @@ function App() {
             hiện trong từng thư mục tương ứng.
           </p>
           <p>
-            Ghi chú trong phan-loai.csv theo bản ảnh được xuất. Ghi chú chưa trích xuất sẽ để trống.
-            Tệp ghi-chu.csv liệt kê các note đã lưu trong kho của ảnh nguồn.
+            Ghi chú trong phan-loai.csv theo bản ảnh được xuất. Ghi chú chưa trích xuất sẽ để trống. Tệp
+            ghi-chu.csv liệt kê các note đã lưu trong kho của ảnh nguồn.
           </p>
           {station.demo && <p>Đây là ảnh minh họa do AI tạo, dùng để thử ứng dụng.</p>}
           {!!pendingCount && (

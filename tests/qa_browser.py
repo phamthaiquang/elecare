@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 @contextmanager
-def demo():
+def demo(inbox=""):
     python = ROOT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -30,7 +30,7 @@ def demo():
                 "--host", "127.0.0.1", "--port", str(port), "--log-level", "warning",
             ],
             cwd=ROOT,
-            env={**os.environ, "ELECARE_DATA": folder},
+            env={**os.environ, "ELECARE_DATA": folder, "ELECARE_INBOX": str(inbox)},
         )
         try:
             deadline = time.monotonic() + 45
@@ -126,7 +126,8 @@ def check_mobile(browser, url, width, height):
     button(dialog, "Xóa ảnh đã chọn").tap()
     expect(dialog).to_contain_text("Xóa 2 ảnh?")
     button(dialog, "Hủy").tap()
-    button(bar, "Ghép note").tap()
+    button(bar, "Ghi chú").tap()
+    dialog.get_by_label("Nội dung bổ sung").fill("Đã kiểm tra")
     for action in ("Xem trước", "Ảnh sau"):
         button(dialog, action).tap()
         image = dialog.locator(".editor-image img")

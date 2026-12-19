@@ -5,6 +5,7 @@ import json
 import os
 import sqlite3
 from contextlib import asynccontextmanager, contextmanager
+from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
 from threading import BoundedSemaphore
@@ -17,9 +18,12 @@ os.environ.setdefault("OMP_THREAD_LIMIT", "1")
 from fastapi import FastAPI, HTTPException, Response, UploadFile
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
+from pillow_heif import register_heif_opener
 from pydantic import BaseModel, Field, field_validator
 
-from classify import CATEGORIES, initialize_learning, learn, learning_count, suggest
+import inbox
+import review
+from classify import CATEGORIES, initialize_learning, learning_count, suggest
 from export import archive, notes_csv
 from updates import router as update_router
 from vision import (
@@ -30,6 +34,8 @@ from vision import (
     recognize,
     stamp,
 )
+
+register_heif_opener()
 
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.getenv("ELECARE_DATA", ROOT / "data"))
@@ -55,6 +61,7 @@ def connection():
 
 def initialize():
     DATA.mkdir(parents=True, exist_ok=True)
+    review.backup_before_upgrade(DATA)
     with connection() as db:
         db.executescript("""
             PRAGMA journal_mode=WAL;
@@ -83,6 +90,8 @@ def initialize():
             );
         """)
         initialize_learning(db)
+        review.initialize(db)
+        inbox.initialize(db)
         # Recover the last known crop for notes saved by 1.1.x. Never use an
         # unrelated crop from a later edit on the same photo.
         db.execute("""
@@ -99,11 +108,14 @@ def initialize():
 @asynccontextmanager
 async def lifespan(_app):
     initialize()
-    yield
+    with inbox.worker():
+        yield
 
 
 app = FastAPI(title="Elecare BSS", lifespan=lifespan)
 app.include_router(update_router)
+app.include_router(review.router)
+app.include_router(inbox.router)
 
 
 def photo(row):
@@ -157,12 +169,14 @@ def thumbnail(image):
 
 def decode(content):
     try:
-        with Image.open(BytesIO(content), formats=("JPEG", "PNG", "WEBP")) as im:
+        with Image.open(BytesIO(content), formats=("JPEG", "PNG", "WEBP", "HEIF")) as im:
             if im.width * im.height > MAX_PIXELS or getattr(im, "is_animated", False):
                 raise HTTPException(422, "Chỉ nhận ảnh tĩnh tối đa 40 megapixel.")
-            return ImageOps.exif_transpose(im).convert("RGB"), Image.MIME[im.format]
+            result = ImageOps.exif_transpose(im).convert("RGB")
+            result.info["captured"] = im.getexif().get_ifd(34665).get(36867) or im.getexif().get(36867)
+            return result, "image/heif" if im.format == "HEIF" else Image.MIME[im.format]
     except (OSError, ValueError, Image.DecompressionBombError) as error:
-        raise HTTPException(422, "Ảnh lỗi hoặc sai định dạng. Chọn JPG, PNG hoặc WebP.") from error
+        raise HTTPException(422, "Ảnh lỗi hoặc sai định dạng. Chọn JPG, PNG, HEIC hoặc WebP.") from error
 
 
 def add_image(db, station, name, content, demo=None):
@@ -173,10 +187,20 @@ def add_image(db, station, name, content, demo=None):
     if existing:
         return {"photo": photo(existing), "duplicate": True}
     image, mime = decode(content)
-    result = suggest(image, db=None if demo else db)
+    managed = db.execute("SELECT 1 FROM dossiers WHERE station=?", (station,)).fetchone()
+    # Keep the old upload response for legacy clients without caching proposals.
+    hint = suggest(image, db) if not managed and not demo else {}
+    if demo:
+        result = suggest(image)
+    elif hint and not hint.get("learned"):
+        result = hint
+    else:
+        result = dict(categories=[], angles=[], scores={}, reason="Chờ chuẩn bị hồ sơ.")
     box = None if demo else detect_overlay(image)
     item = dict(
         name=name,
+        imported=datetime.now(timezone.utc).isoformat(),
+        captured=str(image.info.get("captured") or ""),
         width=image.width,
         height=image.height,
         edited=False,
@@ -202,7 +226,10 @@ def add_image(db, station, name, content, demo=None):
     row = db.execute(
         f"SELECT {FIELDS} FROM images WHERE station=? AND digest=?", (station, digest)
     ).fetchone()
-    return {"photo": photo(row), "duplicate": not inserted}
+    saved = photo(row)
+    if inserted and hint:
+        saved.update(hint, suggested=hint["categories"])
+    return {"photo": saved, "duplicate": not inserted}
 
 
 NOTE_FIELDS = """
@@ -304,6 +331,7 @@ def library(station: str | None = None):
             "station": current,
             "trainingCount": learning_count(db),
             "stations": stations,
+            **review.summary(db, current["id"], stations),
             "categories": CATEGORIES,
             "photos": get_photos(db, current["id"]),
             "notes": get_notes(db, current["id"]),
@@ -352,6 +380,8 @@ def upload(station: str, file: UploadFile):
         if len(raw) > MAX_SIZE:
             raise HTTPException(413, "Ảnh vượt quá 32 MB.")
         name = Path((file.filename or "image").replace(chr(92), "/")).name[:255]
+        if name.lower().endswith(".pdf"):
+            return review.add_document(db, station, name, raw)
         return add_image(db, station, name, raw)
 
 
@@ -368,13 +398,23 @@ def file(key: str, kind: Literal["thumb", "original", "current"], download: bool
         edited = kind == "current" and item["edited"]
         mime = "image/jpeg" if kind == "thumb" else "image/png" if edited else row["mime"]
         headers = {"Cache-Control": "private, no-cache"}
+        if not download and mime == "image/heif":
+            # Chromium on Windows cannot reliably display HEIC. Serve a view only.
+            return Response(
+                encode(decode(row["content"])[0], "JPEG"), media_type="image/jpeg", headers=headers
+            )
         if download:
             stem = Path(item["name"]).stem
             prefix = "MINH-HOA-" if row["station"] == "demo" else ""
             suffix = (
                 "-da-sua.png"
                 if edited
-                else {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}[mime]
+                else {
+                    "image/jpeg": ".jpg",
+                    "image/png": ".png",
+                    "image/webp": ".webp",
+                    "image/heif": ".heic",
+                }[mime]
             )
             headers["Content-Disposition"] = "attachment; filename*=UTF-8''" + quote(
                 prefix + stem + suffix, safe=""
@@ -387,27 +427,16 @@ class Labels(BaseModel):
     angles: list[str]
     approved: bool
     version: int
+    cabinet: int | None = Field(default=None, ge=1, le=100)
+    intent: Literal["approve", "draft", "revoke"] | None = None
 
 
 @app.post("/api/photos/{key}/labels")
 def labels(key: str, body: Labels):
-    cats, angles = set(body.categories), set(body.angles)
-    if not cats <= CODES or not angles <= ANGLES or any(a[:2] not in cats for a in angles):
-        raise HTTPException(422, "Hạng mục và góc chụp không khớp.")
-    if body.approved and not cats:
-        raise HTTPException(422, "Chọn hạng mục trước khi duyệt.")
     with WORKERS, connection() as db:
+        db.execute("BEGIN IMMEDIATE")
         row = find(db, key, body.version)
-        item = photo(row)
-        values = {"categories": sorted(cats), "angles": sorted(angles), "approved": body.approved}
-        changed = cats != set(item["categories"]) or angles != set(item["angles"])
-        if changed and not get_station(db, item["station"])["demo"]:
-            original = db.execute("SELECT original FROM images WHERE id=?", (key,)).fetchone()
-            if not original:
-                raise HTTPException(409, "Ảnh đã bị xóa.")
-            image, _ = decode(original[0])
-            values["trainingSample"] = learn(db, key, image, sorted(cats), sorted(angles))
-        return update(db, row, values)
+        return review.save_labels(db, row, body)
 
 
 class Collection(BaseModel):
@@ -419,9 +448,11 @@ class Collection(BaseModel):
 def collection(key: str, body: Collection):
     with connection() as db:
         row = find(db, key, body.version)
+        if photo(row).get("annotation"):
+            raise HTTPException(409, "Gỡ lớp Elecare trước khi đổi nhóm.")
         if not body.hasNote and photo(row).get("partialNote"):
             raise HTTPException(409, "Ảnh mới xóa một phần. Hãy xóa hết note trước khi chuyển nhóm.")
-        return update(db, row, {"hasNote": body.hasNote})
+        return update(db, row, {"hasNote": body.hasNote, "sourceHasNote": body.hasNote})
 
 
 class Region(BaseModel):
@@ -550,6 +581,8 @@ def render(key: str, body: Edit, preview_only: bool):
     with WORKERS, connection() as db:
         row = find(db, key, body.version, body.action != "reset")
         item = photo(row)
+        if item.get("annotation") or (body.action != "reset" and review.dossier(db, item["station"])):
+            raise HTTPException(409, "Dùng lớp ghi chú Elecare để giữ nguyên chữ trên ảnh gốc.")
         original_text = item.get("originalText", "" if item["edited"] else item["text"])
         values = {
             "edited": body.action != "reset",
@@ -565,7 +598,9 @@ def render(key: str, body: Edit, preview_only: bool):
             if preview_only:
                 return Response(thumbnail(image), media_type="image/jpeg")
             original_box = item["originalBox"]
-            values.update(text=original_text, box=original_box, noteBox=original_box, hasNote=bool(original_box))
+            values.update(
+                text=original_text, box=original_box, noteBox=original_box, hasNote=bool(original_box)
+            )
             return update(db, row, values, None, thumbnail(image))
         image, _ = decode(row["content"])
         try:
@@ -608,6 +643,8 @@ def note(body: NewNote):
         raise HTTPException(422, "Nhập nội dung ghi chú.")
     with WORKERS, connection() as db:
         row = find(db, body.photo, body.version, body.useLayer)
+        if photo(row).get("annotation"):
+            raise HTTPException(409, "Gỡ lớp Elecare trước khi lưu nội dung OCR gốc.")
         if row["station"] != body.station:
             raise HTTPException(409, "Ảnh và ghi chú khác bộ ảnh.")
         layer = None
@@ -627,7 +664,7 @@ def note(body: NewNote):
         if body.box and not extent and (current["hasNote"] or layer):
             values["noteBox"] = body.box
         if layer:
-            values["hasNote"] = True
+            values.update(hasNote=True, sourceHasNote=True)
         item = update(db, row, values)
         return {"note": save_note(db, body.station, item, text, layer), "photo": item}
 
@@ -671,6 +708,7 @@ def move(station: str, body: Move):
                 raise HTTPException(409, "Thư mục đích có ảnh trùng. Chưa chuyển ảnh nào.") from exc
             if changed.rowcount != 1:
                 raise HTTPException(409, "Danh sách ảnh đã thay đổi. Chưa chuyển ảnh nào.")
+            review.on_move(db, key)
             db.execute("UPDATE notes SET station=? WHERE photo=?", (body.target, key))
         return {"moved": len(body.versions)}
 
@@ -683,6 +721,7 @@ def remove(station: str, body: Selection):
                 "DELETE FROM images WHERE id=? AND station=? AND version=?", (key, station, version)
             ).rowcount:
                 raise HTTPException(409, "Danh sách ảnh đã thay đổi. Hãy tải lại trang.")
+            db.execute("DELETE FROM unverified_examples WHERE photo=?", (key,))
         return {"removed": len(body.versions)}
 
 
@@ -704,6 +743,8 @@ def download(station: str, body: Export):
     with connection() as db:
         db.execute("BEGIN")
         info = get_station(db, station)
+        if p := review.dossier(db, station):
+            info["name"] = f"{p['code']} · {p['first']} – {p['last']} · Lần {p['visit']}"
         photos, notes = get_photos(db, station), get_notes(db, station)
         if body.ids is not None:
             ids = set(body.ids)

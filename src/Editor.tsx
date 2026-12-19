@@ -1,8 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { PointerEvent } from 'react'
 import {
-  AlignLeft,
-  AlignRight,
   ArrowLeftRight,
   BookmarkPlus,
   Check,
@@ -10,8 +8,8 @@ import {
   ChevronRight,
   CircleCheck,
   Download,
-  Eraser,
   Focus,
+  GraduationCap,
   Hand,
   ImagePlus,
   Maximize,
@@ -26,12 +24,15 @@ import {
 } from 'lucide-react'
 import { api, imageUrl, message } from './api'
 import type { Box, Category, Note, Photo } from './api'
-import { defaultStampBox, noteWarnings } from './noteTools'
+import { noteWarnings } from './noteTools'
 import './editor.css'
 
 type Tab = 'classify' | 'note'
 type EditorProps = {
   photo: Photo
+  trainable?: string[]
+  cabinets: number
+  onLayer: (remove: boolean) => void
   categories: Category[]
   notes: Note[]
   initialTab: Tab | 'extract'
@@ -301,12 +302,114 @@ function Classification({
 
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((item) => b.includes(item))
 
-function isDarkInk(color: string) {
-  return [1, 3, 5].reduce((sum, i) => sum + parseInt(color.slice(i, i + 2), 16), 0) < 360
+function TrainingPanel({
+  photo,
+  categories,
+  trainable,
+  changed,
+  save,
+}: {
+  photo: Photo
+  categories: Category[]
+  trainable: string[]
+  changed: boolean
+  save: (selection: Selection | null) => void
+}) {
+  const approved = photo.approvedLabels
+  const active = photo.trainingLabels
+  const allowed = categories.filter((c) => trainable.includes(c.id) && approved?.categories.includes(c.id))
+  const [chosen, setChosen] = useState<Selection>(() => ({
+    categories: active?.categories.filter((id) => allowed.some((c) => c.id === id)) ?? [],
+    angles: active?.angles.filter((id) => approved?.angles.includes(id)) ?? [],
+  }))
+  const same =
+    !!active && sameSet(chosen.categories, active.categories) && sameSet(chosen.angles, active.angles)
+  return (
+    <section className="training-panel" aria-label="Mẫu huấn luyện">
+      <h3>
+        <GraduationCap />
+        Mẫu huấn luyện
+      </h3>
+      {active && (
+        <p>
+          AI đang dùng hạng mục {active.categories.join(', ')}
+          {active.angles.length > 0 ? ' · Góc ' + active.angles.join(', ') : ''}.
+        </p>
+      )}
+      {changed || !photo.approved || !approved ? (
+        <p>Duyệt nhãn cho hồ sơ trước khi chọn nhãn để AI học.</p>
+      ) : !allowed.length ? (
+        <p>Biên bản không dùng để huấn luyện.</p>
+      ) : (
+        <>
+          <p>Chỉ các nhãn bạn chọn bên dưới được dùng để học từ ảnh gốc.</p>
+          {allowed.map((c) => {
+            const selected = chosen.categories.includes(c.id)
+            return (
+              <div key={c.id}>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={selected}
+                    onChange={() =>
+                      setChosen(
+                        selected
+                          ? {
+                              categories: chosen.categories.filter((id) => id !== c.id),
+                              angles: chosen.angles.filter((id) => !id.startsWith(c.id)),
+                            }
+                          : { ...chosen, categories: [...chosen.categories, c.id] },
+                      )
+                    }
+                  />
+                  {c.id} · {c.name}
+                </label>
+                {c.angles
+                  .filter((a) => approved.angles.includes(a.id))
+                  .map((a) => (
+                    <label className="training-angle" key={a.id}>
+                      <input
+                        type="checkbox"
+                        disabled={!selected}
+                        checked={chosen.angles.includes(a.id)}
+                        onChange={(e) =>
+                          setChosen({
+                            ...chosen,
+                            angles: e.target.checked
+                              ? [...chosen.angles, a.id]
+                              : chosen.angles.filter((id) => id !== a.id),
+                          })
+                        }
+                      />
+                      {a.id} · {a.name}
+                    </label>
+                  ))}
+              </div>
+            )
+          })}
+          <button
+            className="btn primary"
+            disabled={!chosen.categories.length || same}
+            onClick={() => save(chosen)}
+          >
+            {same ? 'Đã xác nhận mẫu' : active ? 'Xác nhận thay mẫu' : 'Xác nhận mẫu huấn luyện'}
+          </button>
+        </>
+      )}
+      {active && (
+        <button className="btn" disabled={changed} onClick={() => save(null)}>
+          Gỡ mẫu khỏi AI
+        </button>
+      )}
+    </section>
+  )
 }
 
 export default function Editor({
   photo,
+  trainable,
+  cabinets,
+  onLayer,
   categories,
   notes,
   initialTab,
@@ -335,21 +438,17 @@ export default function Editor({
   const [noteId, setNoteId] = useState(
     () => notes.find((note) => note.photo === photo.id && note.text === photo.text)?.id,
   )
-  const [originalInk, setOriginalInk] = useState(true)
-  const [mode, setMode] = useState('text')
-  const [color, setColor] = useState('#ffffff')
-  const [background, setBackground] = useState(false)
-  const [preserveAspect, setPreserveAspect] = useState(true)
-  const [align, setAlign] = useState<'left' | 'right'>('right')
+  const [cabinet, setCabinet] = useState(photo.cabinet ?? null)
   const [original, setOriginal] = useState(false)
   const [operation, setOperation] = useState<'scan' | 'save' | null>(null)
   const busy = operation !== null
   const saving = operation === 'save'
   const [feedback, setFeedback] = useState({ error: false, text: '' })
-  const changed = !sameSet(selection.categories, photo.categories) || !sameSet(selection.angles, photo.angles)
+  const changed =
+    cabinet !== (photo.cabinet ?? null) ||
+    !sameSet(selection.categories, photo.categories) ||
+    !sameSet(selection.angles, photo.angles)
   const savedNote = notes.find((n) => n.id === noteId && n.text === text.trim())
-  const useLayer =
-    !!savedNote?.layer && originalInk && color === '#ffffff' && !background && align === 'right'
   const alreadySaved = savedNote?.photo === photo.id && savedNote.layer && !saveLayer
   const unsaved = text.trim() !== photo.text.trim() && !savedNote
   const warnings = noteWarnings(text)
@@ -402,19 +501,6 @@ export default function Editor({
     notify('')
   }
 
-  function selectNote(id: string) {
-    const note = notes.find((item) => item.id === id)
-    if (!note || (unsaved && !confirm('Thay nội dung chưa lưu bằng note đã chọn?'))) return
-    setText(note.text)
-    setTranscript('stale')
-    setConfidence(null)
-    setNoteId(note.id)
-    setOriginalInk(true)
-    setSaveLayer(false)
-    if (!manualBox && !photo.hasNote) setBox(note.box ?? photo.box)
-    notify('Đã chọn note từ ' + note.name + '.')
-  }
-
   function confirmNote() {
     return (
       !warnings.length ||
@@ -435,17 +521,36 @@ export default function Editor({
     }
   }
 
-  function saveLabels(approved: boolean) {
+  function saveLabels(approved: boolean, revoke = false) {
     run(async () => {
-      const updated = await api<Photo>(endpoint + '/labels', { ...selection, approved, version })
+      const updated = await api<Photo>(endpoint + '/labels', {
+        ...selection,
+        cabinet,
+        approved,
+        version,
+        intent: approved ? 'approve' : revoke ? 'revoke' : 'draft',
+      })
       setSelection({ categories: updated.categories, angles: updated.angles })
       onUpdate(updated)
-      const status = approved ? 'Đã duyệt phân loại.' : 'Đã lưu ở trạng thái chờ duyệt.'
       notify(
-        changed && updated.trainingSample && photo.station !== 'demo'
-          ? status + ' Ảnh này sẽ giúp phân loại các ảnh tương tự.'
-          : status,
+        revoke
+          ? 'Đã bỏ duyệt và loại mẫu khỏi gợi ý.'
+          : approved
+            ? 'Đã duyệt nhãn cho hồ sơ. Mẫu huấn luyện không thay đổi.'
+            : 'Đã lưu nháp. Mẫu huấn luyện không thay đổi.',
       )
+    })
+  }
+
+  function saveTraining(labels: Selection | null) {
+    run(async () => {
+      const updated = await api<Photo>(endpoint + '/training', {
+        version,
+        action: labels ? 'confirm' : 'remove',
+        ...labels,
+      })
+      onUpdate(updated)
+      notify(labels ? 'Đã xác nhận mẫu huấn luyện.' : 'Đã gỡ mẫu. Trạng thái duyệt hồ sơ được giữ nguyên.')
     })
   }
 
@@ -502,58 +607,25 @@ export default function Editor({
       onUpdate(result.photo)
       setNoteId(result.note.id)
       setTranscript('current')
-      setOriginalInk(true)
       setConfidence(null)
       notify(result.note.layer ? 'Đã lưu note kèm nét chữ gốc.' : 'Đã lưu nội dung vào kho note.')
     })
   }
 
-  function edit(action: 'stamp' | 'erase' | 'reset') {
-    if (action === 'reset' && !confirm('Khôi phục ảnh gốc và bỏ cả chỉnh sửa lẫn nội dung chưa lưu?')) return
-    if (action === 'stamp' && (photo.hasNote || (!useLayer && !confirmNote()))) return
+  function reset() {
+    if (!confirm('Khôi phục ảnh gốc và bỏ bản sửa cũ?')) return
     run(async () => {
-      const data = {
-        erase: { box, mode },
-        stamp: {
-          box: box ?? defaultStampBox,
-          text: text.trim(),
-          color,
-          background,
-          align,
-          noteId: savedNote?.id,
-          useLayer,
-          preserveAspect,
-        },
-        reset: {},
-      }[action]
-      const updated = await api<Photo>(endpoint + '/edit', { action, version, ...data })
+      const updated = await api<Photo>(endpoint + '/edit', { action: 'reset', version })
       onUpdate(updated)
       setOriginal(false)
-      setSaveLayer(false)
+      setText(updated.text)
       setBox(updated.box)
+      setNoteId(undefined)
+      setTranscript('current')
+      setConfidence(null)
       setManualBox(false)
-      if (updated.partialNote) {
-        if (!unsaved) setText('')
-        setTranscript(unsaved && text.trim() ? 'stale' : 'current')
-        setNoteId(undefined)
-        setConfidence(null)
-        notify('Mới xóa một phần. Ảnh vẫn có note. Kiểm tra và xóa hết khung trước khi ghép.', true)
-        return
-      }
-      setTranscript(action === 'erase' && text.trim() ? 'stale' : 'current')
-      if (action !== 'erase') setText(updated.text)
-      if (action === 'reset') {
-        setConfidence(null)
-        setNoteId(undefined)
-        setSaveLayer(updated.hasNote && !!updated.box)
-      }
-      notify(
-        {
-          stamp: 'Đã ghép note vào ảnh.',
-          erase: 'Đã xóa note. Bạn có thể ghép lại note vào cùng khung.',
-          reset: 'Đã khôi phục ảnh gốc.',
-        }[action],
-      )
+      setSaveLayer(!!updated.box)
+      notify('Đã khôi phục ảnh gốc.')
     })
   }
 
@@ -631,7 +703,7 @@ export default function Editor({
         <div className="editor-panel">
           <nav className="editor-tabs" aria-label="Công cụ">
             <button aria-pressed={tab === 'classify'} onClick={() => selectTab('classify')} disabled={busy}>
-              <Tags /> Phân loại
+              <Tags /> Duyệt nhãn
             </button>
             <button aria-pressed={tab === 'note'} onClick={() => selectTab('note')} disabled={busy}>
               <NotebookText /> Note
@@ -639,255 +711,169 @@ export default function Editor({
           </nav>
           <fieldset className="editor-scroll" key={tab} disabled={busy}>
             {tab === 'classify' ? (
-              <Classification
-                photo={photo}
-                categories={categories}
-                selection={selection}
-                setSelection={(value) => {
-                  setSelection(value)
-                  notify('')
-                }}
-              />
+              <>
+                <p>
+                  {photo.captured ? 'Chụp ' + photo.captured : 'Chưa có ngày chụp EXIF'}
+                  {photo.imported ? ' · Nhập ' + new Date(photo.imported).toLocaleString('vi-VN') : ''}
+                </p>
+                {cabinets > 0 && (
+                  <label>
+                    Chọn tủ
+                    <select
+                      aria-label="Tủ của ảnh"
+                      value={cabinet ?? ''}
+                      onChange={(e) => setCabinet(Number(e.target.value) || null)}
+                    >
+                      <option value="">Cấp trạm / chưa gán</option>
+                      {Array.from({ length: cabinets }, (_, i) => (
+                        <option key={i} value={i + 1}>
+                          Tủ {i + 1}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {photo.approvedLabels && !photo.approved && (
+                  <p>
+                    Đang sửa bản nháp. Nhãn hồ sơ đã duyệt trước đó ·{' '}
+                    {photo.approvedLabels.categories.join(', ')} {photo.approvedLabels.angles.join(', ')}
+                  </p>
+                )}
+                {trainable ? (
+                  <TrainingPanel
+                    key={photo.version}
+                    photo={photo}
+                    categories={categories}
+                    trainable={trainable}
+                    changed={changed}
+                    save={saveTraining}
+                  />
+                ) : photo.trainingSample ? (
+                  <p>Ảnh đang có mẫu huấn luyện riêng. Bỏ duyệt sẽ gỡ mẫu khỏi AI.</p>
+                ) : null}
+                <Classification
+                  photo={photo}
+                  categories={categories}
+                  selection={selection}
+                  setSelection={(value) => {
+                    setSelection(value)
+                    notify('')
+                  }}
+                />
+              </>
             ) : (
               <>
-                <div className="editor-collection">
-                  <strong>Nhóm ảnh</strong>
-                  <div className="editor-switch" role="group" aria-label="Nhóm ảnh">
-                    <button aria-pressed={photo.hasNote} onClick={() => setCollection(true)}>
-                      Có note
-                    </button>
-                    <button aria-pressed={!photo.hasNote} onClick={() => setCollection(false)}>
-                      Không có note
-                    </button>
-                  </div>
-                </div>
                 <section>
                   <h3>
-                    <ScanText /> Lấy note
+                    <ImagePlus /> Lớp ghi chú Elecare
                   </h3>
-                  <p>Kéo trên ảnh để khoanh vùng note. Kéo bên trong khung để di chuyển.</p>
+                  <p>{photo.annotation?.text || 'Chưa thêm lớp ghi chú.'}</p>
+                  <p>
+                    Chụp · {photo.captured || 'Không có ngày trong EXIF'}
+                    <br />
+                    Nhập ·{' '}
+                    {photo.imported ? new Date(photo.imported).toLocaleString('vi-VN') : 'Chưa ghi nhận'}
+                  </p>
+                  <p>
+                    {(photo.sourceHasNote ?? photo.hasNote) ? 'Ảnh đã có chữ gốc.' : 'Chưa ghi nhận chữ gốc.'}{' '}
+                    Ảnh gốc và thông tin chụp được giữ riêng.
+                  </p>
                   <div className="editor-row">
-                    <button className="btn" disabled={original} onClick={() => scan(box)}>
-                      {box ? 'Đọc vùng chọn' : 'Lấy note tự động'}
+                    <button className="btn" onClick={() => leave(() => onLayer(false))}>
+                      {photo.annotation ? 'Thay lớp' : 'Thêm ghi chú'}
                     </button>
-                    {box && (
-                      <button className="btn" disabled={original} onClick={() => scan(null)}>
-                        Tự tìm lại
-                      </button>
-                    )}
-                    {box && (
-                      <button
-                        className="icon-btn"
-                        title="Bỏ vùng chọn"
-                        aria-label="Bỏ vùng chọn"
-                        onClick={() => selectBox(null)}
-                      >
-                        <X />
+                    {photo.annotation && (
+                      <button className="btn" onClick={() => leave(() => onLayer(true))}>
+                        Gỡ lớp Elecare
                       </button>
                     )}
                   </div>
-                  <textarea
-                    aria-label="Nội dung note"
-                    maxLength={4000}
-                    value={text}
-                    onChange={(event) => {
-                      setText(event.target.value)
-                      if (transcript === 'stale' || (manualBox && !text.trim())) setTranscript('manual')
-                      setConfidence(null)
-                      setOriginalInk(false)
-                      notify('')
-                    }}
-                    rows={4}
-                    placeholder="Nhập hoặc nhận dạng note…"
-                  />
-                  {transcript !== 'current' && (
-                    <p className="editor-warnings" role="alert">
-                      {transcript === 'stale'
-                        ? 'Nội dung cũ chưa khớp vùng chọn. Đọc lại vùng chọn hoặc sửa văn bản và xác nhận trước khi lưu.'
-                        : 'Kiểm tra nội dung nhập tay với khung mới trước khi lưu.'}
-                    </p>
-                  )}
-                  {warnings.length > 0 && (
-                    <ul className="editor-warnings" role="alert">
-                      {warnings.map((warning) => (
-                        <li key={warning}>{warning}</li>
-                      ))}
-                    </ul>
-                  )}
-                  {box && (
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={saveLayer}
-                        onChange={(event) => setSaveLayer(event.target.checked)}
-                      />
-                      Lưu cả nét chữ gốc trong khung
-                    </label>
-                  )}
-                  <button
-                    className="btn"
-                    disabled={!text.trim() || original || alreadySaved || transcript === 'stale'}
-                    onClick={saveNote}
-                  >
-                    <BookmarkPlus /> Lưu vào kho note
-                  </button>
                 </section>
-                <section>
-                  <h3>
-                    <Eraser /> Xóa note
-                  </h3>
-                  <div className="editor-row">
-                    <select
-                      value={mode}
-                      aria-label="Cách xóa"
-                      onChange={(event) => setMode(event.target.value)}
-                    >
-                      <option value="text">Chỉ xóa chữ</option>
-                      <option value="area">Xóa cả vùng</option>
-                    </select>
-                    <button className="btn" disabled={!box || original} onClick={() => edit('erase')}>
-                      Xóa note
-                    </button>
-                    {photo.noteBox && (
-                      <button className="btn" disabled={original} onClick={() => selectBox(photo.noteBox!)}>
-                        Chọn toàn bộ note
-                      </button>
-                    )}
-                  </div>
-                  <p>Ứng dụng ước tính nền từ các điểm ảnh xung quanh và lưu kết quả trên bản sao.</p>
-                </section>
-                <section>
-                  <h3>
-                    <ImagePlus /> Ghép note
-                  </h3>
-                  {photo.hasNote && (
-                    <p className="editor-warnings">
-                      {photo.partialNote
-                        ? 'Ảnh mới xóa một phần. Chọn toàn bộ note rồi xóa hết chữ cũ trước khi ghép.'
-                        : 'Ảnh đã có note. Hãy xóa note cũ trước khi ghép note mới.'}
-                    </p>
-                  )}
-                  <select
-                    value={savedNote?.id ?? ''}
-                    disabled={!notes.length}
-                    aria-label="Chọn note đã lưu"
-                    onChange={(event) => selectNote(event.target.value)}
-                  >
-                    <option value="" disabled>
-                      {notes.length ? 'Chọn note đã lưu…' : 'Kho note trống'}
-                    </option>
-                    {notes.map((n) => (
-                      <option value={n.id} key={n.id}>
-                        {n.text.slice(0, 90)} · {n.name}
-                      </option>
-                    ))}
-                  </select>
-                  {savedNote?.layer && (
-                    <div className="editor-switch editor-ink" role="group" aria-label="Kiểu ghép note">
-                      <button
-                        aria-pressed={useLayer}
-                        onClick={() => {
-                          setColor('#ffffff')
-                          setAlign('right')
-                          setBackground(false)
-                          setOriginalInk(true)
+                {!photo.annotation && (
+                  <>
+                    <div className="editor-collection">
+                      <strong>Nhóm ảnh</strong>
+                      <div className="editor-switch" role="group" aria-label="Nhóm ảnh">
+                        <button aria-pressed={photo.hasNote} onClick={() => setCollection(true)}>
+                          Có note
+                        </button>
+                        <button aria-pressed={!photo.hasNote} onClick={() => setCollection(false)}>
+                          Không có note
+                        </button>
+                      </div>
+                    </div>
+                    <section>
+                      <h3>
+                        <ScanText /> Lấy note
+                      </h3>
+                      <p>Kéo trên ảnh để khoanh vùng note. Kéo bên trong khung để di chuyển.</p>
+                      <div className="editor-row">
+                        <button className="btn" disabled={original} onClick={() => scan(box)}>
+                          {box ? 'Đọc vùng chọn' : 'Lấy note tự động'}
+                        </button>
+                        {box && (
+                          <button className="btn" disabled={original} onClick={() => scan(null)}>
+                            Tự tìm lại
+                          </button>
+                        )}
+                        {box && (
+                          <button
+                            className="icon-btn"
+                            title="Bỏ vùng chọn"
+                            aria-label="Bỏ vùng chọn"
+                            onClick={() => selectBox(null)}
+                          >
+                            <X />
+                          </button>
+                        )}
+                      </div>
+                      <textarea
+                        aria-label="Nội dung note"
+                        maxLength={4000}
+                        value={text}
+                        onChange={(event) => {
+                          setText(event.target.value)
+                          if (transcript === 'stale' || (manualBox && !text.trim())) setTranscript('manual')
+                          setConfidence(null)
+                          notify('')
                         }}
-                      >
-                        Nét chữ gốc
-                      </button>
-                      <button aria-pressed={!useLayer} onClick={() => setOriginalInk(false)}>
-                        Văn bản OCR
-                      </button>
-                    </div>
-                  )}
-                  {useLayer && (
-                    <div className="editor-row">
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={preserveAspect}
-                          onChange={(e) => setPreserveAspect(e.target.checked)}
-                        />
-                        Giữ tỷ lệ nét chữ trong khung
-                      </label>
-                    </div>
-                  )}
-                  {useLayer && savedNote ? (
-                    <div className="editor-note-preview">
-                      <img
-                        src={'/api/notes/' + savedNote.id + '/layer?v=' + photo.version}
-                        alt="Nét chữ gốc đã tách nền"
+                        rows={4}
+                        placeholder="Nhập hoặc nhận dạng note…"
                       />
-                    </div>
-                  ) : (
-                    text.trim() && (
-                      <div
-                        className={'editor-note-preview' + (isDarkInk(color) ? ' dark-ink' : '')}
-                        aria-label="Xem trước note"
-                        style={{ textAlign: align, color }}
+                      {transcript !== 'current' && (
+                        <p className="editor-warnings" role="alert">
+                          {transcript === 'stale'
+                            ? 'Nội dung cũ chưa khớp vùng chọn. Đọc lại vùng chọn hoặc sửa văn bản và xác nhận trước khi lưu.'
+                            : 'Kiểm tra nội dung nhập tay với khung mới trước khi lưu.'}
+                        </p>
+                      )}
+                      {warnings.length > 0 && (
+                        <ul className="editor-warnings" role="alert">
+                          {warnings.map((warning) => (
+                            <li key={warning}>{warning}</li>
+                          ))}
+                        </ul>
+                      )}
+                      {box && (
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={saveLayer}
+                            onChange={(event) => setSaveLayer(event.target.checked)}
+                          />
+                          Lưu cả nét chữ gốc trong khung
+                        </label>
+                      )}
+                      <button
+                        className="btn"
+                        disabled={!text.trim() || original || alreadySaved || transcript === 'stale'}
+                        onClick={saveNote}
                       >
-                        <span className={background ? 'with-background' : ''}>{text.trim()}</span>
-                      </div>
-                    )
-                  )}
-                  {!useLayer && (
-                    <div className="editor-row">
-                      <label>
-                        <input
-                          type="color"
-                          value={color}
-                          onChange={(event) => setColor(event.target.value)}
-                        />{' '}
-                        Màu chữ
-                      </label>
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={background}
-                          onChange={(event) => setBackground(event.target.checked)}
-                        />{' '}
-                        Nền mờ
-                      </label>
-                      <div className="editor-switch" role="group" aria-label="Căn chữ">
-                        <button
-                          aria-label="Căn trái"
-                          title="Căn trái"
-                          aria-pressed={align === 'left'}
-                          onClick={() => setAlign('left')}
-                        >
-                          <AlignLeft />
-                        </button>
-                        <button
-                          aria-label="Căn phải"
-                          title="Căn phải"
-                          aria-pressed={align === 'right'}
-                          onClick={() => setAlign('right')}
-                        >
-                          <AlignRight />
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                  {manualBox && savedNote?.box && !photo.hasNote && (
-                    <button
-                      className="btn small"
-                      onClick={() => {
-                        setManualBox(false)
-                        setBox(savedNote.box)
-                      }}
-                    >
-                      Dùng vị trí đã lưu
-                    </button>
-                  )}
-                  {!box && <p>Note sẽ nằm ở góc trên bên phải. Kéo trên ảnh để chọn vị trí khác.</p>}
-                  <button
-                    className="btn primary"
-                    disabled={!text.trim() || original || photo.hasNote}
-                    onClick={() => edit('stamp')}
-                  >
-                    Ghép note
-                  </button>
-                </section>
+                        <BookmarkPlus /> Lưu vào kho note
+                      </button>
+                    </section>
+                  </>
+                )}
               </>
             )}
           </fieldset>
@@ -902,22 +888,32 @@ export default function Editor({
                 <button
                   className="btn"
                   disabled={busy || (!changed && !photo.approved)}
-                  onClick={() => saveLabels(false)}
+                  onClick={() => saveLabels(false, photo.approved && !changed)}
                 >
                   {photo.approved && !changed ? 'Bỏ duyệt' : 'Lưu nháp'}
                 </button>
+                {photo.approvedLabels && !photo.approved && (
+                  <button className="btn" disabled={busy} onClick={() => saveLabels(false, true)}>
+                    Bỏ duyệt
+                  </button>
+                )}
                 <button
                   className="btn primary"
-                  disabled={busy || !selection.categories.length || (photo.approved && !changed)}
+                  disabled={
+                    busy ||
+                    !selection.categories.length ||
+                    (photo.approved && !changed && !!photo.approvedLabels)
+                  }
                   onClick={() => saveLabels(true)}
                 >
                   <CircleCheck />
-                  {photo.approved && !changed ? 'Đã duyệt' : 'Lưu và duyệt'}
+                  {photo.approved && !changed && photo.approvedLabels ? 'Đã duyệt' : 'Duyệt nhãn'}
                 </button>
               </div>
             ) : (
-              photo.edited && (
-                <button className="btn ghost" disabled={busy} onClick={() => edit('reset')}>
+              photo.edited &&
+              !photo.annotation && (
+                <button className="btn ghost" disabled={busy} onClick={reset}>
                   <RotateCcw /> Khôi phục ảnh gốc
                 </button>
               )
