@@ -1,6 +1,6 @@
 # Đề xuất: Kho hồ sơ theo kỳ là màn hình chính
 
-**Trạng thái:** Chỉ là đặc tả cho Codex. [PR #11](https://github.com/phamthaiquang/elecare/pull/11) mô tả nguồn Drive; [PR #12](https://github.com/phamthaiquang/elecare/pull/12) mô tả màn hình duyệt, kiểm đủ theo tủ và AI chỉ học từ nhãn đã duyệt. Luồng dưới đây quy định nơi đặt các chức năng đó, không thay thế tiêu chí của hai PR.
+Bản triển khai thử và các bước chưa kiểm chứng được ghi trong [báo cáo kiểm thử](qa/workspace.md). Các tiêu chí bên dưới là đặc tả ban đầu.
 
 ## 1. Kho hồ sơ: Kỳ → Trạm → Lần bảo dưỡng
 

@@ -35,6 +35,8 @@ def build():
 
     files = [
         "app.py",
+        "review.py",
+        "inbox.py",
         "manager.py",
         "updates.py",
         "classify.py",

@@ -1,207 +1,167 @@
-import { useEffect, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Copy, Eraser, Eye, ImagePlus, RotateCcw, Scan, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { ChevronLeft, ChevronRight, NotebookText, X } from 'lucide-react'
 import { api, imageUrl, message } from './api'
-import type { Box, Note, Photo } from './api'
+import type { Box, Library, Photo } from './api'
 import { Preview } from './Editor'
-import { defaultStampBox, noteWarnings } from './noteTools'
+import { Sheet } from './Workspace'
 import './batch.css'
 
-type BatchProps = {
-  action: 'erase' | 'stamp'
+type Props = {
+  action: 'stamp' | 'erase' | 'labels'
+  lib: Library
   photos: Photo[]
-  notes: Note[]
-  onErase?: () => void
   onClose: () => void
-  onDone: (photos: Photo[], feedback: string) => void
+  onDone: (text: string) => void
 }
-
-function usePreview(id: string, body: string) {
-  const [result, setResult] = useState({ url: '', error: '' })
+export default function Batch({ action, lib, photos, onClose, onDone }: Props) {
+  const [error, setError] = useState('')
+  const [index, setIndex] = useState(0)
+  const [text, setText] = useState(photos[0].annotation?.text ?? '')
+  const [name, setName] = useState('')
+  const [templates, setTemplates] = useState(lib.templates)
+  const [box, setBox] = useState<Box>(photos[0].annotation?.box ?? [0.04, 0.7, 0.82, 0.19])
+  const [show, setShow] = useState(false)
+  const [preview, setPreview] = useState<{ url: string; key: string }>()
+  const [busy, setBusy] = useState(false)
+  const [category, setCategory] = useState('')
+  const [angle, setAngle] = useState('')
+  const [cabinet, setCabinet] = useState('')
+  const photo = photos[index]
+  const remove = action === 'erase'
+  const title = remove ? 'Gỡ lớp Elecare' : 'Ghi chú Elecare'
+  const layer = remove ? null : { box, text }
+  const payload = JSON.stringify({ layer, version: photo.version })
+  const key = photo.id + payload
+  const url = show && preview?.key === key ? preview.url : undefined
   useEffect(() => {
-    setResult({ url: '', error: '' })
-    if (!body) return
+    if (!show) return
     const controller = new AbortController()
-    let url = ''
-    async function load() {
+    let blob = ''
+    setError('')
+    async function fetchPreview() {
       try {
-        const response = await fetch('/api/photos/' + id + '/preview', {
+        const result = await fetch('/api/photos/' + photo.id + '/annotation', {
           method: 'POST',
-          body,
           headers: { 'Content-Type': 'application/json' },
+          body: payload,
           signal: controller.signal,
         })
-        if (!response.ok) {
-          const error = await response.json().catch(() => null)
-          throw new Error(typeof error?.detail === 'string' ? error.detail : 'Không thể xem trước ảnh này.')
+        if (!result.ok) throw new Error((await result.json()).detail)
+        const data = await result.blob()
+        if (!controller.signal.aborted) {
+          blob = URL.createObjectURL(data)
+          setPreview({ url: blob, key })
         }
-        const blob = await response.blob()
-        if (controller.signal.aborted) return
-        url = URL.createObjectURL(blob)
-        const partial = response.headers.get('X-Elecare-Partial-Note') === '1'
-        setResult({ url, error: partial ? 'Mới xóa một phần. Ảnh này vẫn ở nhóm có note.' : '' })
-      } catch (err) {
-        if (!controller.signal.aborted) setResult({ url: '', error: message(err) })
+      } catch (e) {
+        if (!controller.signal.aborted) setError(message(e))
       }
     }
-    const timer = setTimeout(load, 200)
+    void fetchPreview()
     return () => {
-      clearTimeout(timer)
       controller.abort()
-      if (url) URL.revokeObjectURL(url)
+      if (blob) URL.revokeObjectURL(blob)
     }
-  }, [id, body])
-  return result
-}
-
-export default function Batch(props: BatchProps) {
-  const { action, photos, onClose, onErase } = props
-  const [skipNoted, setSkipNoted] = useState(false)
-  const targets = action === 'stamp' ? photos.filter((p) => !p.hasNote) : photos
-  const blocked = photos.length - targets.length
-  if (blocked && (!skipNoted || !targets.length)) {
-    return (
-      <dialog
-        className="batch-guard"
-        aria-labelledby="batch-warning"
-        ref={(el) => {
-          if (el && !el.open) el.showModal()
-        }}
-        onCancel={onClose}
-      >
-        <h2 id="batch-warning">{blocked} ảnh đã có note</h2>
-        <p>Xóa note hiện tại trước khi ghép để tránh chồng chữ.</p>
-        {onErase && (
-          <button className="btn primary" onClick={onErase}>
-            <Eraser /> Xóa note trên {blocked} ảnh
-          </button>
-        )}
-        {!!targets.length && (
-          <button className="btn" onClick={() => setSkipNoted(true)}>
-            Chỉ ghép {targets.length} ảnh chưa có note
-          </button>
-        )}
-        <button className="btn ghost" onClick={onClose}>
-          Hủy
-        </button>
-      </dialog>
-    )
-  }
-  return <BatchEditor key={action} {...props} photos={targets} />
-}
-
-function BatchEditor({ action, photos, notes, onClose, onDone }: BatchProps) {
-  const stamping = action === 'stamp'
-  const title = stamping ? 'Ghép note' : 'Xóa note'
-  const dialog = useRef<HTMLDialogElement>(null)
-  const activeThumb = useRef<HTMLButtonElement>(null)
-  const [index, setIndex] = useState(0)
-  const [noteId, setNoteId] = useState(notes[0]?.id ?? '')
-  const note = notes.find((n) => n.id === noteId)
-  const [useLayer, setUseLayer] = useState(!!note?.layer)
-  const stampBox = note?.box ?? defaultStampBox
-  const [boxes, setBoxes] = useState<(Box | null)[]>(() =>
-    photos.map((p) => (stamping ? stampBox : p.box ?? p.noteBox ?? null)),
-  )
-  const [mode, setMode] = useState('text')
-  const [draft, setDraft] = useState(note?.text ?? '')
-  const text = useLayer && note ? note.text : draft.trim()
-  const warnings = stamping && text ? noteWarnings(text) : []
-  const [color, setColor] = useState('#ffffff')
-  const [background, setBackground] = useState(false)
-  const [preserveAspect, setPreserveAspect] = useState(true)
-  const [align, setAlign] = useState('right')
-  const [showPreview, setShowPreview] = useState(false)
-  const [progress, setProgress] = useState(0)
-  const [error, setError] = useState('')
-  const [copied, setCopied] = useState(false)
-  const busy = progress > 0
-  const photo = photos[index]
-  const box = boxes[index]
-  const missing = boxes.filter((b) => !b).length
-  const hasText = !stamping || (useLayer ? !!note?.layer : !!text)
-
-  function pickNote(id: string) {
-    const source = notes.find((n) => n.id === id)
-    setNoteId(id)
-    setUseLayer(!!source?.layer)
-    setDraft(source?.text ?? '')
-    setBoxes(photos.map(() => source?.box ?? defaultStampBox))
-    setCopied(false)
-    setError('')
-  }
-
-  function payload(i: number) {
-    const options = stamping
-      ? { text, color, background, align, noteId: note?.id ?? null, useLayer, preserveAspect }
-      : { mode }
-    return { action, version: photos[i].version, box: boxes[i], ...options }
-  }
-
-  const previewing = showPreview && !!box && hasText
-  const preview = usePreview(photo.id, previewing ? JSON.stringify(payload(index)) : '')
-  useEffect(() => {
-    const el = dialog.current!
-    el.showModal()
-    return () => el.close()
-  }, [])
-  useEffect(() => {
-    activeThumb.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  }, [index])
-
-  function select(region: Box | null) {
-    setBoxes((current) => current.map((b, i) => (i === index ? region : b)))
-    setShowPreview(false)
-    setCopied(false)
-    setError('')
-  }
-
+  }, [show, key, payload, photo.id])
   async function apply() {
-    if (busy || missing || !hasText) return
-    if (
-      !useLayer &&
-      warnings.length &&
-      !confirm(warnings.join('\n') + '\n\nBạn đã đối chiếu và muốn dùng nguyên nội dung này?')
-    )
-      return
-    setError('')
-    const updated: Photo[] = []
-    const failures: string[] = []
-    for (const [i, target] of photos.entries()) {
-      setProgress(i + 1)
-      try {
-        updated.push(await api<Photo>('/photos/' + target.id + '/edit', payload(i)))
-      } catch (err) {
-        failures.push(target.name + ' · ' + message(err))
-      }
+    setBusy(true)
+    try {
+      await api('/dossiers/' + lib.station.id + '/batch', {
+        action: action === 'labels' ? 'labels' : remove ? 'remove' : 'layer',
+        versions: Object.fromEntries(photos.map((p) => [p.id, p.version])),
+        ...(action === 'labels'
+          ? { categories: [category], angles: angle ? [angle] : [], cabinet: Number(cabinet) || null }
+          : { layer }),
+      })
+      onDone('Đã cập nhật ' + photos.length + ' ảnh. Có thể hoàn tác lô vừa sửa.')
+    } catch (e) {
+      setError(message(e))
+    } finally {
+      setBusy(false)
     }
-    setProgress(0)
-    if (!updated.length) {
-      setError(failures[0])
-      return
-    }
-    const partial = updated.filter((p) => p.partialNote)
-    const summary = partial.length
-      ? partial.length + ' ảnh mới xóa một phần. Đã chọn lại để bạn kiểm tra và xóa hết note.'
-      : 'Đã ' + title.toLowerCase() + ' trên ' + updated.length + '/' + photos.length + ' ảnh.'
-    onDone(updated, failures.length ? summary + ' Lỗi ở ' + failures[0] : summary)
   }
-
+  async function saveTemplate() {
+    try {
+      await api('/templates', { name, text, box })
+      setTemplates((await api<Library>('/library?station=' + lib.station.id)).templates)
+      setName('')
+      setError('')
+    } catch (e) {
+      setError(message(e))
+    }
+  }
+  if (action === 'labels') {
+    const target = lib.categories.find((c) => c.id === category)
+    return (
+      <Sheet title="Đổi hạng mục theo lô" close={onClose}>
+        <p>
+          {lib.station.name} · {photos.length} ảnh. Thao tác thay các nhãn làm việc và giữ mẫu đã duyệt trước
+          đó.
+        </p>
+        <label>
+          Hạng mục đích
+          <select
+            value={category}
+            onChange={(e) => {
+              setCategory(e.target.value)
+              setAngle('')
+            }}
+          >
+            <option value="">Chọn hạng mục…</option>
+            {lib.categories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.id} · {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Góc chụp
+          <select value={angle} onChange={(e) => setAngle(e.target.value)}>
+            <option value="">Chưa chọn góc</option>
+            {target?.angles.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.id} · {a.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Tủ
+          <select value={cabinet} onChange={(e) => setCabinet(e.target.value)}>
+            <option value="">Chưa gán tủ</option>
+            {Array.from({ length: lib.profile?.cabinets ?? 0 }, (_, i) => (
+              <option key={i} value={i + 1}>
+                Tủ {i + 1}
+              </option>
+            ))}
+          </select>
+        </label>
+        {target && (
+          <p className="desk-notice">
+            {photos.length} ảnh → {target.id} · {target.name} {angle} {cabinet && ' · Tủ ' + cabinet}
+          </p>
+        )}
+        {error && <p role="alert">{error}</p>}
+        <button className="btn primary" disabled={!target || busy} onClick={apply}>
+          Lưu nháp {photos.length} ảnh
+        </button>
+      </Sheet>
+    )
+  }
   return (
     <dialog
-      ref={dialog}
       className="batch"
-      aria-label={title}
-      onCancel={(event) => {
-        event.preventDefault()
-        if (!busy) onClose()
+      ref={(el) => {
+        if (el && !el.open) el.showModal()
       }}
+      onCancel={onClose}
     >
       <header className="batch-heading">
-        {stamping ? <ImagePlus /> : <Eraser />}
+        <NotebookText />
         <h2>
           {title} · {photos.length} ảnh
         </h2>
-        <button className="icon-btn" aria-label="Đóng" onClick={onClose} disabled={busy}>
+        <button className="icon-btn" disabled={busy} aria-label="Đóng" onClick={onClose}>
           <X />
         </button>
       </header>
@@ -210,27 +170,27 @@ function BatchEditor({ action, photos, notes, onClose, onDone }: BatchProps) {
           <Preview
             key={photo.id}
             photo={photo}
-            selecting={!previewing && !busy}
+            selecting={!remove && !show && !busy}
             box={box}
-            onSelect={select}
-            previewUrl={previewing ? preview.url || undefined : undefined}
+            onSelect={(b) => b && setBox(b)}
+            previewUrl={url}
           />
-          {previewing && (
-            <span role="status" className="batch-label">
-              {preview.url ? 'Xem trước' : preview.error ? 'Ảnh hiện tại' : 'Đang tạo bản xem trước…'}
+          {show && (
+            <span className="batch-label">
+              {url ? 'Xem trước' : error ? 'Ảnh hiện tại' : 'Đang tạo bản xem trước…'}
             </span>
           )}
           <div className="batch-nav">
-            <button aria-label="Ảnh trước" disabled={!index || busy} onClick={() => setIndex(index - 1)}>
+            <button aria-label="Ảnh trước" disabled={!index} onClick={() => setIndex(index - 1)}>
               <ChevronLeft />
             </button>
             <span>
               {index + 1}/{photos.length}
             </span>
-            <strong title={photo.name}>{photo.name}</strong>
+            <strong>{photo.name}</strong>
             <button
               aria-label="Ảnh sau"
-              disabled={index === photos.length - 1 || busy}
+              disabled={index === photos.length - 1}
               onClick={() => setIndex(index + 1)}
             >
               <ChevronRight />
@@ -238,176 +198,90 @@ function BatchEditor({ action, photos, notes, onClose, onDone }: BatchProps) {
           </div>
           <div className="batch-thumbs">
             {photos.map((p, i) => (
-              <button
-                key={p.id}
-                ref={i === index ? activeThumb : undefined}
-                title={p.name}
-                aria-pressed={index === i}
-                disabled={busy}
-                onClick={() => setIndex(i)}
-              >
-                <img src={imageUrl(p, 'thumb')} loading="lazy" alt={p.name} />
-                {!boxes[i] && <span aria-label="Chưa chọn vùng">!</span>}
+              <button key={p.id} aria-pressed={index === i} onClick={() => setIndex(i)}>
+                <img alt={p.name} src={imageUrl(p, 'thumb')} />
               </button>
             ))}
           </div>
         </div>
         <div className="batch-options">
           <fieldset disabled={busy}>
-            {stamping ? (
+            <p className="batch-caution">
+              Chữ trên ảnh gốc được giữ nguyên.{' '}
+              {remove
+                ? 'Chỉ gỡ lớp ghi chú của Elecare.'
+                : 'Một lớp ghi chú sẽ được thêm hoặc thay trên bản xem. Không sao chép ngày giờ, GPS hay mã trạm.'}
+            </p>
+            {!remove && (
               <>
                 <label>
-                  Note đã lưu
-                  <select value={noteId} onChange={(event) => pickNote(event.target.value)}>
-                    {notes.map((n) => (
-                      <option key={n.id} value={n.id}>
-                        {n.name} · {n.text.slice(0, 55)}
+                  Mẫu Note
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      const selected = templates.find((t) => t.id === e.target.value)
+                      if (selected) {
+                        setText(selected.text)
+                        setBox(selected.box)
+                        setShow(false)
+                      }
+                    }}
+                  >
+                    <option value="">Chọn mẫu đã lưu…</option>
+                    {templates.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
                       </option>
                     ))}
-                    <option value="">Nhập note mới</option>
                   </select>
                 </label>
-                {note?.layer && (
-                  <div className="editor-switch batch-style" role="group" aria-label="Kiểu ghép note">
-                    <button aria-pressed={useLayer} onClick={() => setUseLayer(true)}>
-                      Nét chữ gốc
-                    </button>
-                    <button aria-pressed={!useLayer} onClick={() => setUseLayer(false)}>
-                      Văn bản OCR
-                    </button>
-                  </div>
-                )}
-                {useLayer && (
-                  <div className="editor-row">
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={preserveAspect}
-                        onChange={(e) => setPreserveAspect(e.target.checked)}
-                      />
-                      Giữ tỷ lệ nét chữ trong khung
-                    </label>
-                  </div>
-                )}
-                {useLayer && note ? (
-                  <div className="editor-note-preview">
-                    <img src={'/api/notes/' + note.id + '/layer'} alt="Nét chữ gốc đã tách nền" />
-                  </div>
-                ) : (
-                  <>
-                    <label>
-                      Nội dung dùng chung
-                      <textarea
-                        rows={5}
-                        value={draft}
-                        maxLength={4000}
-                        placeholder="Dán hoặc nhập note…"
-                        onChange={(event) => setDraft(event.target.value)}
-                      />
-                    </label>
-                    <div className="batch-row">
-                      <label>
-                        <input
-                          type="color"
-                          value={color}
-                          onChange={(event) => setColor(event.target.value)}
-                        />
-                        Màu chữ
-                      </label>
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={background}
-                          onChange={(event) => setBackground(event.target.checked)}
-                        />
-                        Nền mờ
-                      </label>
-                      <select
-                        aria-label="Căn chữ"
-                        value={align}
-                        onChange={(event) => setAlign(event.target.value)}
-                      >
-                        <option value="right">Căn phải</option>
-                        <option value="left">Căn trái</option>
-                      </select>
-                    </div>
-                  </>
-                )}
-                {warnings.length ? (
-                  <p className="batch-caution" role="status">
-                    {warnings.join(' ')}
-                  </p>
-                ) : (
-                  <p>Kiểm tra ngày giờ, tọa độ và mã trạm trước khi ghép.</p>
-                )}
-              </>
-            ) : (
-              <>
                 <label>
-                  Cách xóa
-                  <select value={mode} onChange={(event) => setMode(event.target.value)}>
-                    <option value="text">Chỉ xóa chữ</option>
-                    <option value="area">Xóa cả vùng</option>
-                  </select>
+                  Nội dung bổ sung
+                  <textarea
+                    rows={4}
+                    maxLength={600}
+                    value={text}
+                    onChange={(e) => {
+                      setText(e.target.value)
+                      setShow(false)
+                    }}
+                  />
                 </label>
-                <p>Kiểm tra vùng chữ của từng ảnh. Phần nền được ước tính từ các điểm ảnh xung quanh.</p>
+                <p>
+                  Kéo trên ảnh để thay đổi khung cho cả lô. Dùng mũi tên để kiểm tra từng ảnh trước khi áp
+                  dụng.
+                </p>
+                <label>
+                  Tên mẫu
+                  <input
+                    className="layer-name"
+                    placeholder="Ví dụ Kiểm tra sau vệ sinh"
+                    value={name}
+                    maxLength={70}
+                    onChange={(e) => setName(e.target.value)}
+                  />
+                </label>
+                <button className="btn" disabled={!text.trim() || !name.trim()} onClick={saveTemplate}>
+                  Lưu mẫu Note
+                </button>
               </>
-            )}
-            <h3>
-              <Scan /> Vùng {stamping ? 'ghép' : 'xóa'} note
-            </h3>
-            <p>Kéo trên ảnh để vẽ khung mới. Kéo bên trong khung để di chuyển.</p>
-            {!stamping && photo.noteBox && (
-              <button className="btn small" onClick={() => select(photo.noteBox!)}>
-                <RotateCcw /> Chọn toàn bộ note
-              </button>
-            )}
-            {stamping && (
-              <button className="btn small" onClick={() => select(stampBox)}>
-                <RotateCcw />
-                {note?.box ? 'Khôi phục vị trí và cỡ note gốc' : 'Đặt lại vùng mặc định'}
-              </button>
-            )}
-            {photos.length > 1 && (
-              <button
-                className="btn small"
-                disabled={!box || copied}
-                onClick={() => {
-                  setBoxes(photos.map(() => box))
-                  setCopied(true)
-                }}
-              >
-                <Copy />
-                {copied ? 'Đã dùng chung vùng chọn' : 'Dùng vùng này cho tất cả'}
-              </button>
-            )}
-            {!!missing && (
-              <button
-                className="batch-missing"
-                onClick={() => {
-                  setIndex(boxes.indexOf(null))
-                  setShowPreview(false)
-                }}
-              >
-                {missing} ảnh chưa chọn vùng <ChevronRight />
-              </button>
             )}
           </fieldset>
           <footer>
-            {(error || (previewing && preview.error)) && <p role="alert">{error || preview.error}</p>}
+            {error && <p role="alert">{error}</p>}
             <button
               className="btn"
-              disabled={busy || !box || !hasText}
-              aria-pressed={previewing}
-              onClick={() => setShowPreview(!showPreview)}
+              disabled={busy || (!remove && !text.trim())}
+              onClick={() => {
+                setShow(!show)
+                setPreview(undefined)
+                setError('')
+              }}
             >
-              <Eye />
-              {previewing ? 'Chỉnh vùng chọn' : 'Xem trước'}
+              {show ? 'Chỉnh vùng chọn' : 'Xem trước'}
             </button>
-            <button className="btn primary" disabled={busy || !!missing || !hasText} onClick={apply}>
-              {busy
-                ? 'Đang xử lý ' + progress + '/' + photos.length
-                : title + ' trên ' + photos.length + ' ảnh'}
+            <button className="btn primary" disabled={!url || busy} onClick={apply}>
+              {remove ? 'Gỡ lớp' : 'Áp dụng'} trên {photos.length} ảnh
             </button>
           </footer>
         </div>

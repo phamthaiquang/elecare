@@ -1,6 +1,6 @@
 # Đề xuất: Duyệt hồ sơ Elecare theo trạm
 
-**Trạng thái:** Đặc tả cho Codex, chưa triển khai. Phạm vi là Elecare web trên Windows. [PR #11: Hộp ảnh Drive](https://github.com/phamthaiquang/elecare/pull/11) đặc tả đồng bộ; tài liệu này không yêu cầu viết lại phần nhập Drive. Có thể làm và kiểm thử luồng duyệt với tệp nhập thủ công trước khi nối Drive.
+Bản triển khai thử và các bước chưa kiểm chứng được ghi trong [báo cáo kiểm thử](qa/workspace.md). Các tiêu chí bên dưới là đặc tả ban đầu.
 
 ## 1. Một màn hình làm việc theo trạm
 

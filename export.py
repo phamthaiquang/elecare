@@ -16,7 +16,7 @@ from starlette.background import BackgroundTask
 from classify import CATEGORIES
 
 _FOLDERS = {c["id"]: c["id"] + " - " + c["name"].replace(" / ", " - ") for c in CATEGORIES}
-_EXTENSIONS = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
+_EXTENSIONS = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/heif": ".heic"}
 
 
 def _safe_name(name: str) -> str:
@@ -85,6 +85,10 @@ def _write_photos(
             "Ghi chú",
             "ID ảnh",
             "Nguồn ghi chú",
+            "Thời điểm chụp (EXIF)",
+            "Thời điểm nhập",
+            "Tủ",
+            "Ghi chú Elecare",
         )
     ]
     used = set()
@@ -100,6 +104,11 @@ def _write_photos(
             source = "Bản hiện tại" if edited else "Ảnh gốc"
         else:
             source = "Chưa trích xuất" if not edited or photo["hasNote"] else "Đã xóa note"
+        if edited and photo.get("annotation"):
+            raw_name = _photo_name(photo["name"], image["mime"], set())
+            zipped.writestr(prefix + "Anh-goc/" + photo["id"] + "/" + raw_name, image["original"])
+            text = photo.get("originalText", "")
+            source = "Ảnh gốc" if text else "Chưa trích xuất"
         filename = _photo_name(photo["name"], "image/png" if edited else image["mime"], used)
         folders = [_FOLDERS[code] for code in photo["categories"]] or ["Chưa phân loại"]
         for folder in folders:
@@ -118,6 +127,10 @@ def _write_photos(
                 text,
                 photo["id"],
                 source,
+                photo.get("captured", ""),
+                photo.get("imported", ""),
+                photo.get("cabinet") or "",
+                (photo.get("annotation") or {}).get("text", "") if edited else "",
             )
         )
     zipped.writestr(prefix + "phan-loai.csv", _csv(rows))

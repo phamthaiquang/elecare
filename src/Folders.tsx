@@ -2,6 +2,8 @@ import { useState } from 'react'
 import type { ReactNode } from 'react'
 import {
   ChevronRight,
+  Ellipsis,
+  GraduationCap,
   Folder,
   FolderOpen,
   FolderPlus,
@@ -14,6 +16,7 @@ import {
 import { api, message } from './api'
 import type { Station, Photo } from './api'
 import { searchKey, matchesQuery } from './search'
+import { Sheet, caption } from './Workspace'
 import './folders.css'
 
 // A period belongs to a folder, not to the code. Leave ambiguous names ungrouped.
@@ -129,7 +132,7 @@ function FolderName({ value, change }: { value: string; change: (name: string) =
 type FolderProps = {
   stations: Station[]
   current: string
-  onOpen: (id: string) => void
+  onOpen: (id: string, group?: string) => void
   onImport: (id: string) => void
   onRefresh: () => void
 }
@@ -138,6 +141,7 @@ export function Folders({ stations, current, onOpen, onImport, onRefresh }: Fold
   const [query, setQuery] = useState('')
   const [editing, setEditing] = useState<Station | 'new'>()
   const [name, setName] = useState('')
+  const [menu, setMenu] = useState<Station>()
   const groups = folderGroups(stations, query)
 
   async function saveName() {
@@ -211,7 +215,16 @@ export function Folders({ stations, current, onOpen, onImport, onRefresh }: Fold
               </h2>
             )}
             {members.map((s) => (
-              <article className="folder-row" key={s.id}>
+              <article
+                className="folder-row"
+                key={s.id}
+                onContextMenu={(e) => {
+                  if (!s.demo) {
+                    e.preventDefault()
+                    setMenu(s)
+                  }
+                }}
+              >
                 <button
                   className="folder-open"
                   onClick={() => onOpen(s.id)}
@@ -235,14 +248,11 @@ export function Folders({ stations, current, onOpen, onImport, onRefresh }: Fold
                   <>
                     <button
                       className="icon-btn"
-                      aria-label={'Đổi tên ' + s.name}
-                      title="Đổi tên thư mục"
-                      onClick={() => {
-                        setName(s.name)
-                        setEditing(s)
-                      }}
+                      aria-label={'Menu ' + caption(s)}
+                      title="Thao tác thư mục"
+                      onClick={() => setMenu(s)}
                     >
-                      <Pencil />
+                      <Ellipsis />
                     </button>
                     <button
                       className="btn small folder-import"
@@ -267,6 +277,25 @@ export function Folders({ stations, current, onOpen, onImport, onRefresh }: Fold
           </section>
         ))}
       </div>
+      {menu && (
+        <Sheet title={caption(menu)} close={() => setMenu(undefined)}>
+          <div className="desk-menu">
+            <button className="btn" onClick={() => onOpen(menu.id, 'training')}>
+              <GraduationCap /> Thêm mẫu huấn luyện
+            </button>
+            <button
+              className="btn"
+              onClick={() => {
+                setName(menu.name)
+                setEditing(menu)
+                setMenu(undefined)
+              }}
+            >
+              <Pencil /> Đổi tên thư mục
+            </button>
+          </div>
+        </Sheet>
+      )}
       {editing && (
         <FolderForm
           title={editing === 'new' ? 'Tạo thư mục trạm' : 'Đổi tên thư mục'}
@@ -333,7 +362,7 @@ export function MoveDialog({ stations, current, photos, onClose, onMoved }: Move
           <option value="new">Tạo thư mục trạm mới</option>
           {targets.map((s) => (
             <option value={s.id} key={s.id}>
-              {s.name}
+              {caption(s)}
             </option>
           ))}
         </select>

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Archive, Check, CloudUpload, FolderOpen, LoaderCircle, X } from 'lucide-react'
 import { api, message } from './api'
-import type { Station, Photo } from './api'
+import type { Station } from './api'
+import { caption } from './Workspace'
 
 type Source = { name: string; read: () => Promise<Blob> }
 type Props = {
@@ -12,7 +13,7 @@ type Props = {
   onClose: () => void
 }
 
-const isImage = (name: string) => /\.(jpe?g|png|webp)$/i.test(name)
+const isImage = (name: string) => /\.(jpe?g|png|webp|heic|heif|pdf)$/i.test(name)
 
 async function expand(files: File[], errors: string[]) {
   const sources: Source[] = []
@@ -51,13 +52,23 @@ async function expand(files: File[], errors: string[]) {
 export default function Import({ stations, station, initial, onDone, onClose }: Props) {
   const picker = useRef<HTMLInputElement>(null)
   const folder = useRef<HTMLInputElement>(null)
-  const [target, setTarget] = useState(station.demo ? '' : station.id)
+  const [target, setTarget] = useState(station.demo || initial.length ? '' : station.id)
   const [name, setName] = useState('')
   const [files, setFiles] = useState(initial)
   const [hover, setHover] = useState(false)
   const [progress, setProgress] = useState('')
   const [errors, setErrors] = useState<string[]>([])
   const [done, setDone] = useState<{ station: string; notice: string }>()
+  const [preview, setPreview] = useState('')
+  useEffect(() => {
+    if (files.length !== 1 || !files[0].type.startsWith('image/')) {
+      setPreview('')
+      return
+    }
+    const url = URL.createObjectURL(files[0])
+    setPreview(url)
+    return () => URL.revokeObjectURL(url)
+  }, [files])
   const stop = useRef(false)
   const ready = files.length > 0 && (target || name.trim())
   const busy = !!progress
@@ -91,7 +102,7 @@ export default function Import({ stations, station, initial, onDone, onClose }: 
     setProgress('Đang đọc danh sách ảnh…')
     try {
       const sources = await expand(files, issues)
-      if (!sources.length) throw new Error('Không tìm thấy ảnh JPG, PNG hoặc WebP hợp lệ.')
+      if (!sources.length) throw new Error('Không tìm thấy ảnh JPG, PNG, WebP, HEIC hoặc PDF hợp lệ.')
       if (!id) {
         id = (await api<Station>('/stations', { name })).id
         setTarget(id)
@@ -100,7 +111,7 @@ export default function Import({ stations, station, initial, onDone, onClose }: 
         added = 0,
         duplicates = 0,
         count = 0
-      const report = () => setProgress('Đang phân loại ' + count + ' / ' + sources.length + ' ảnh')
+      const report = () => setProgress('Đang nhập ' + count + ' / ' + sources.length + ' tệp')
       report()
       async function worker() {
         while (!stop.current && next < sources.length) {
@@ -108,10 +119,7 @@ export default function Import({ stations, station, initial, onDone, onClose }: 
           try {
             const body = new FormData()
             body.append('file', await source.read(), source.name)
-            const result = await api<{ photo: Photo; duplicate: boolean }>(
-              '/stations/' + id + '/upload',
-              body,
-            )
+            const result = await api<{ duplicate: boolean }>('/stations/' + id + '/upload', body)
             if (result.duplicate) duplicates++
             else added++
           } catch (err) {
@@ -122,8 +130,8 @@ export default function Import({ stations, station, initial, onDone, onClose }: 
         }
       }
       await Promise.all([worker(), worker()])
-      let notice = 'Đã nhập ' + added + ' ảnh'
-      if (duplicates) notice += ' · Bỏ qua ' + duplicates + ' ảnh trùng'
+      let notice = 'Đã nhập ' + added + ' tệp'
+      if (duplicates) notice += ' · Bỏ qua ' + duplicates + ' tệp trùng'
       if (stop.current) notice += ' · Đã dừng'
       if (!issues.length) onDone(id, notice)
       else setDone({ station: id, notice })
@@ -152,7 +160,7 @@ export default function Import({ stations, station, initial, onDone, onClose }: 
       aria-labelledby="import-title"
     >
       <header>
-        <h2 id="import-title">Nhập ảnh</h2>
+        <h2 id="import-title">Nhập ảnh và PDF</h2>
         <button className="icon-btn" aria-label="Đóng" onClick={close} disabled={busy}>
           <X />
         </button>
@@ -161,15 +169,21 @@ export default function Import({ stations, station, initial, onDone, onClose }: 
         <p>{done.notice}</p>
       ) : (
         <fieldset disabled={busy}>
+          {preview && (
+            <>
+              <img className="paste-preview" alt="Xem trước tạm" src={preview} />
+              <p>Ảnh chỉ được lưu khi bạn xác nhận hồ sơ đích và nhập tệp.</p>
+            </>
+          )}
           <label>
-            Thư mục trạm
+            Hồ sơ đích
             <select value={target} onChange={(e) => setTarget(e.target.value)}>
               <option value="">Tạo thư mục trạm mới</option>
               {stations
                 .filter((s) => !s.demo)
                 .map((s) => (
                   <option value={s.id} key={s.id}>
-                    {s.name}
+                    {caption(s)}
                   </option>
                 ))}
             </select>
@@ -189,7 +203,7 @@ export default function Import({ stations, station, initial, onDone, onClose }: 
             hidden
             multiple
             type="file"
-            accept=".jpg,.jpeg,.png,.webp,.zip"
+            accept=".jpg,.jpeg,.png,.webp,.heic,.heif,.pdf,.zip"
             ref={picker}
             onChange={(e) => accept(e.target.files)}
           />
@@ -226,7 +240,7 @@ export default function Import({ stations, station, initial, onDone, onClose }: 
             <span>
               {files.length
                 ? 'Nhấn để chọn lại hoặc Ctrl+V để thêm ảnh'
-                : 'JPG, PNG, WebP · tối đa 32 MB mỗi ảnh'}
+                : 'JPG, PNG, HEIC, WebP, PDF · tối đa 32 MB mỗi tệp'}
             </span>
           </button>
           <div className="pickers">
@@ -237,7 +251,7 @@ export default function Import({ stations, station, initial, onDone, onClose }: 
               <Archive /> Chọn tệp ZIP
             </button>
           </div>
-          <p>Chọn ảnh của cùng một trạm và một lần bảo dưỡng. V03 sẽ gợi ý hạng mục để bạn duyệt.</p>
+          <p>Chọn các tệp của cùng một trạm, kỳ và lần bảo dưỡng. Kiểm tra gợi ý ở bước Chuẩn bị gửi.</p>
         </fieldset>
       )}
       {!!errors.length && (
@@ -273,7 +287,7 @@ export default function Import({ stations, station, initial, onDone, onClose }: 
               Hủy
             </button>
             <button className="btn primary" disabled={!ready} onClick={start}>
-              Nhập và phân loại
+              Nhập vào hồ sơ
             </button>
           </>
         )}

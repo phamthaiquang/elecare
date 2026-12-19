@@ -1,6 +1,6 @@
 # Đề xuất: Hộp ảnh Drive cho Elecare
 
-**Trạng thái:** Đặc tả để triển khai sau. PR này chỉ thêm tài liệu, không đổi mã ứng dụng, cấu hình hay bản phát hành.
+Bản triển khai thử và các bước chưa kiểm chứng được ghi trong [báo cáo kiểm thử](qa/workspace.md). Các tiêu chí bên dưới là đặc tả ban đầu.
 
 ## Mục tiêu
 
