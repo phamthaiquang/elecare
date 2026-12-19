@@ -21,3 +21,10 @@
 - [ ] Khi nghiệm thu Windows và Drive đạt, tăng phiên bản, tạo lại `frontend.zip` và `release.json`, kiểm tra đủ module và chạy `manager.py verify`. Thử cập nhật từ 1.2.1 trên thư viện Windows thử trước khi mở kênh cập nhật.
 
 Chưa tăng phiên bản, tạo tag hay thay đổi kênh phát hành. Chỉ thực hiện phát hành khi có yêu cầu.
+
+## Bàn giao Codex: hai ca Windows phải báo riêng
+
+1. **Drive Stream, chạy bản ứng viên từ mã nguồn.** Dùng nền PR #14 ([`95f9050`](https://github.com/phamthaiquang/elecare/commit/95f9050adbc2601f13796fc013b70462d23976d0) là mốc Linux đã kiểm; nếu nhánh có commit mới, ghi rõ commit thực tế). Dùng thư viện và thư mục Drive thử, tạo bộ mẫu bằng `tests/qa_drive.py create` rồi dùng `check` sau khi dừng app để so từng tệp. Dàn tình huống tắt máy, có tệp mới, mở lại, mất mạng và nối lại theo hướng dẫn. Thử riêng một ảnh HEIC có EXIF với hồ sơ thử khác, không thêm vào bộ 50 tệp cố định: xem trước phải mở được và tải ảnh gốc phải giữ đúng nội dung/EXIF. Không cần chuyển ảnh gốc sang JPEG.
+2. **Cập nhật và quay lại bản cũ.** Cài 1.2.1 trong môi trường Windows thử, dùng thư viện sao chép riêng rồi thử cơ chế cập nhật với đúng manifest và gói ứng viên qua một đường kiểm thử cục bộ hoặc kênh riêng. Sau nâng cấp, kiểm tra hồ sơ và ảnh gốc; khôi phục bản sao trước nâng cấp vào thư mục độc lập rồi mở lại bằng bản cũ. Nút **Cập nhật** mặc định đọc bản công khai theo manifest và tag; không thể dùng nó để thử ứng viên chưa phát hành. Nếu chỉ cài/chạy thủ công, ghi **đã thử di chuyển dữ liệu thủ công, chưa thử nút Cập nhật**. Nếu không có máy Windows hoặc phiên Drive Stream thật, ghi **chưa nghiệm thu**; không dùng kết quả Linux thay thế.
+
+Báo kết quả từng ca, cách tái hiện lỗi nếu có và việc còn mở. Không thay thư viện đang dùng, không mở kênh công khai chỉ để thử và không thao tác VOMS.
