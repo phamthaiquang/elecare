@@ -121,13 +121,12 @@ def verify():
     with tempfile.TemporaryDirectory() as sandbox:
         os.environ["ELECARE_DATA"] = sandbox
         from app import CATEGORIES, initialize
-        from vision import pytesseract
+        from vision import verify_ocr
 
         initialize()
         if len(CATEGORIES) != 14 or not (HERE / "dist/index.html").is_file():
             raise RuntimeError("Thiếu danh mục hoặc giao diện.")
-        if not {"vie", "eng"} <= set(pytesseract.get_languages()):
-            raise RuntimeError("Thiếu dữ liệu Tesseract.")
+        verify_ocr()
 
 
 def write_text(path, text):

@@ -80,6 +80,7 @@ function Find-Tesseract {
     $paths = @(
         $env:ELECARE_TESSERACT
         "$env:ProgramFiles\Tesseract-OCR\tesseract.exe"
+        "$env:LOCALAPPDATA\Tesseract-OCR\tesseract.exe"
         "$env:LOCALAPPDATA\Programs\Tesseract-OCR\tesseract.exe"
         foreach ($entry in $ocrRegistry) {
             if ($entry.InstallDir) { Join-Path $entry.InstallDir 'tesseract.exe' }

@@ -15,7 +15,11 @@ from PIL import Image, ImageColor, ImageDraw, ImageFont
 
 _TESSDATA = Path(__file__).resolve().parent / ".tessdata"
 if (_TESSDATA / "vie.traineddata").is_file():
-    os.environ["TESSDATA_PREFIX"] = str(_TESSDATA)
+    # manager starts both verify and serve in the release folder. Keep the
+    # Windows installation path out of Tesseract's narrow-character getenv().
+    os.environ["TESSDATA_PREFIX"] = (
+        _TESSDATA.name if Path.cwd().resolve() == _TESSDATA.parent else str(_TESSDATA)
+    )
 if os.getenv("ELECARE_TESSERACT"):
     pytesseract.pytesseract.tesseract_cmd = os.environ["ELECARE_TESSERACT"]
 elif os.name == "nt" and not shutil.which("tesseract"):
@@ -51,15 +55,33 @@ class _Line:
         return self.bottom - self.top
 
 
+def _ocr_data(pixels, manual, lang="vie+eng", timeout=5):
+    return pytesseract.image_to_data(
+        pixels,
+        lang=lang,
+        config="--psm 6" if manual else "--psm 11",
+        output_type=pytesseract.Output.DICT,
+        timeout=timeout,
+    )
+
+
+def verify_ocr():
+    # --list-langs only enumerates files. Load each model separately because
+    # Tesseract can silently fall back to one language in a combined request.
+    sample = np.full((96, 320), 255, dtype=np.uint8)
+    cv2.putText(sample, "ELECARE", (24, 72), cv2.FONT_HERSHEY_SIMPLEX, 2, 0, 3, cv2.LINE_AA)
+    for lang in ("vie", "eng"):
+        try:
+            result = _ocr_data(sample, manual=True, lang=lang, timeout=30)
+            if not any(word.strip() for word in result.get("text", [])):
+                raise RuntimeError("Không đọc được chữ trên ảnh thử.")
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise RuntimeError(f"Không thể chạy Tesseract với {lang}.traineddata. {exc}") from exc
+
+
 def _ocr_lines(pixels, manual):
     try:
-        data = pytesseract.image_to_data(
-            pixels,
-            lang="vie+eng",
-            config="--psm 6" if manual else "--psm 11",
-            output_type=pytesseract.Output.DICT,
-            timeout=5,
-        )
+        data = _ocr_data(pixels, manual)
     except RuntimeError as error:
         if "timeout" in str(error).lower():
             return []

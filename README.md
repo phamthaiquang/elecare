@@ -14,6 +14,8 @@ Nhấn Enter để cài vào `%LOCALAPPDATA%\Elecare`, gõ `?` để mở hộp 
 
 Bộ cài kiểm tra Python 3.12 x64, Visual C++ x64 và Tesseract OCR, tải thành phần còn thiếu và kiểm tra SHA-256. Windows có thể yêu cầu quyền cài đặt. Sau đó chương trình cài thư viện Python riêng cho Elecare, tạo lối tắt trên Desktop và mở trình duyệt. Giao diện và dữ liệu OCR tiếng Việt, tiếng Anh đã được đóng gói sẵn.
 
+Nếu lần cài đầu tiên của bản 1.1.0 dừng ở lỗi `Thiếu dữ liệu Tesseract.`, chạy lại lệnh trên và nhấn Enter để dùng thư mục mặc định. Bạn có thể giữ nguyên Python và Tesseract đã cài. Từ bản 1.1.1, bộ cài chạy thử OCR riêng cho từng ngôn ngữ.
+
 Nếu đang dùng bản ZIP cũ, dừng máy chủ bằng Ctrl+C rồi nhập đường dẫn đến đúng thư mục có `app.py` và `data` khi chạy lệnh trên. Kiểm tra thư viện sau khi cài. Lần sau mở lối tắt **Elecare** hoặc chạy **Elecare.cmd** tại thư mục đã chọn. Giữ cửa sổ máy chủ mở trong lúc dùng. Cổng mặc định là 3000.
 
 ## Cập nhật trong web
