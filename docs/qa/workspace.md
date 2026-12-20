@@ -2,7 +2,9 @@
 
 Đối chiếu [Hộp ảnh Drive](../drive-inbox-sync.md), [duyệt hồ sơ](../station-review-workflow.md) và [kho theo kỳ](../period-first-workspace.md). Dùng ảnh và PDF tạo bằng mã, SQLite tạm và thư mục cục bộ trên Linux. Không sử dụng dữ liệu thực địa. Chưa phát hành bản mới.
 
-## Kết quả
+## Kết quả ban đầu trên Linux
+
+Xem [báo cáo kiểm tra lại và trạng thái Windows](workspace-release-followup.md) cho kết quả mới nhất.
 
 | Phạm vi | Ca đã chạy | Kết quả |
 | --- | --- | --- |
@@ -19,10 +21,10 @@
 | Note | Tạo mẫu riêng, xem trước, thêm, thay, gỡ lớp, hoàn tác, kiểm tra ZIP, EXIF và bản gốc HEIC. Dán ảnh vào vùng tạm, chọn đích và lưu. | Lớp bổ sung tách khỏi chữ gốc. Số ảnh chỉ tăng sau khi xác nhận nhập. Tệp gốc và thời điểm chụp giữ nguyên. |
 | Hồi quy | Thay vùng OCR khi đang đọc và thao tác cảm ứng ở 320 × 690, 360 × 800, 414 × 896, 896 × 414. | Qua cả bốn kích thước trong Chromium giả lập cảm ứng. |
 | Nâng cấp | Tạo album và mẫu nháp bằng mã nguồn 1.2.1 ở commit `7d6d15d`. Nâng cấp, ánh xạ album, chép bản sao trước nâng cấp sang thư mục mới, mở lại bằng 1.2.1. | Giữ ID và ảnh gốc. Mẫu cũ được cách ly. SQLite toàn vẹn, mở lại được ảnh và mẫu trên bản cũ. |
-| Đóng gói | Chạy `build_release.py` trên bản sao riêng. Dùng `manager.unpack` của 1.2.1 đọc gói thử cục bộ, đối chiếu nội dung ZIP với bản build rồi chạy `manager.py verify` trong thư mục đã giải nén. | Đủ 20 tệp theo manifest gồm `review.py` và `inbox.py`. Kiểm tra SHA-256, ZIP, bộ minh họa và OCR đều đạt. Chưa chạy trình cập nhật trực tiếp trên Windows. |
+| Đóng gói | Chạy `build_release.py` trên bản sao riêng. Dùng `manager.unpack` của 1.2.1 đọc gói thử cục bộ, đối chiếu nội dung ZIP với bản build rồi chạy `manager.py verify` trong thư mục đã giải nén. | Đủ 20 tệp theo manifest gồm `review.py` và `inbox.py`. Kiểm tra SHA-256, ZIP, bộ minh họa và OCR đều đạt. Kết quả thử nút Cập nhật trên Windows nằm trong [báo cáo kiểm tra lại](workspace-release-followup.md). |
 | Đối chiếu nguồn | Khởi động ứng dụng từ gói thử hai lần với thư mục cục bộ. So sánh 50 tệp với mã SHA-256 lưu riêng. Thay thử dữ liệu trên hai bản sao độc lập của nguồn và SQLite. | Tệp gốc trong SQLite và thư mục nhận đều khớp. Công cụ phát hiện được cả hai trường hợp sai nội dung. |
 
-Tổng kết gồm 40 kiểm thử Python đạt và hai kịch bản Chromium đạt trên Linux. Vite cảnh báo về chỉ thị `use client` của lucide-react khi đóng gói. Build hoàn tất. Kịch bản trình duyệt hồ sơ không ghi nhận yêu cầu HTTP bên ngoài máy chủ thử nghiệm. Quá trình nhập và duyệt chỉ xem trước cục bộ, chưa gửi VOMS hay thực hiện Hoàn công. Cơ chế kiểm tra cập nhật GitHub của bộ cài vẫn độc lập.
+Đợt kiểm tra ban đầu có 40 kiểm thử Python đạt và hai kịch bản Chromium đạt trên Linux. Vite cảnh báo về chỉ thị `use client` của lucide-react khi đóng gói. Build hoàn tất. Kịch bản trình duyệt hồ sơ không ghi nhận yêu cầu HTTP bên ngoài máy chủ thử nghiệm. Quá trình nhập và duyệt chỉ xem trước cục bộ, chưa gửi VOMS hay thực hiện Hoàn công. Cơ chế kiểm tra cập nhật GitHub của bộ cài vẫn độc lập.
 
 ## Chạy lại
 
@@ -44,23 +46,61 @@ python tests/qa_workspace.py
 
 ## Cần nghiệm thu trên Windows với Drive Stream
 
-Dùng thư viện thử mới và một thư mục Google Drive for desktop riêng. Giữ SQLite trên ổ cục bộ ngoài Drive. Các lệnh CMD dưới đây chạy trong thư mục mã nguồn đã cài thư viện. Thay ổ và đường dẫn cho đúng máy thử.
+Dùng một bản mã nguồn riêng đã cài thư viện và chạy `npm run build`. Cần Python 3.12 x64 có Tk và một thư mục trống trên Drive for desktop ở chế độ **Stream**. Các lệnh CMD sau chạy ở gốc dự án. Đặt thư mục thử trên ổ cục bộ, ngoài Drive và ngoài thư viện đang dùng. Đổi tên `EC15` nếu thư mục này đã tồn tại từ đợt trước.
 
-1. Tạo bộ giả bằng lệnh dưới đây. Thư mục đích phải chưa tồn tại để tránh ghi đè. Giữ tệp `sha256.json` ở máy cục bộ để đối chiếu.
-
-```bat
-.venv\Scripts\python.exe tests\qa_drive.py create "%TEMP%\Elecare-Fixture"
-```
-
-2. Mở ứng dụng với thư viện thử. Tạo hồ sơ BSS `B.HCM00001`, kỳ 12/2026–01/2027, lần 1, ba tủ. Dùng hộp chọn thư mục để chọn riêng `G:\Elecare-Test` ở chế độ Stream. Bật tự nhập.
-3. Tắt máy thử. Từ thiết bị khác, chép thư mục con `B.HCM00001_2026-12_2027-01_L1` vừa tạo vào thư mục nhận. Mở lại máy, thử ngắt mạng trong lúc tải tệp chỉ có trên đám mây. Sau khi nối lại, kiểm tra tải tiếp và quét lại. Kiểm tra cả trường hợp Drive khởi động sau Elecare.
-4. Kiểm tra hai PDF hai trang có thể mở, 48 ảnh đúng lần bảo dưỡng và không có tệp trùng. Mở lại ứng dụng lần nữa. Dừng máy chủ trước khi so sánh kho thử với nguồn bằng lệnh chỉ đọc dưới đây.
+### Tạo dữ liệu và mở thư viện thử
 
 ```bat
-.venv\Scripts\python.exe tests\qa_drive.py check "%TEMP%\Elecare-Fixture" "G:\Elecare-Test" "C:\Elecare-Test\data\elecare.db"
+set "PYTHONUTF8=1"
+set "QA=%LOCALAPPDATA%\EC15"
+.venv\Scripts\python.exe -c "import tkinter"
+.venv\Scripts\python.exe tests\qa_drive.py create "%QA%\Mau-50"
+.venv\Scripts\python.exe tests\qa_drive.py create-heic "%QA%\Mau-HEIC"
 ```
 
-5. Thử thêm HEIC có EXIF sau khi đã đối chiếu bộ 50 tệp. Kiểm tra quét mỗi phút, giao diện rộng và hẹp. Xác nhận các tệp trên Drive được giữ nguyên và chưa có thao tác VOMS.
-6. Khi nghiệm thu Drive và sao lưu trên Windows đạt, mới tăng phiên bản và đóng gói phát hành. Kiểm tra lại manifest, ZIP và OCR. Thử đường cập nhật từ 1.2.1 trên bản sao thư viện Windows trước khi mở kênh cập nhật. Gói thử trên Linux không thay đổi phiên bản hay tag.
+Giữ cả hai tệp `sha256.json` trên ổ cục bộ. Chỉ chép các thư mục con có mã trạm ở bước tương ứng. Khi mở lại máy, chạy đủ bốn lệnh bên dưới. Chạy trực tiếp Uvicorn để dùng đúng thư viện thử. `Elecare.cmd` và `manager.py run` đặt lại đường dẫn dữ liệu về `data` trong thư mục cài đặt. Đặt sẵn `ELECARE_INBOX` sẽ ẩn nút chọn thư mục.
 
-Quy ước hiện dùng là các góc 08, 10 và 13A được kiểm theo từng tủ. Các góc khác nằm ở cấp trạm. Người duyệt xác nhận từng thiết bị và đánh giá nội dung bằng chứng. Tích hợp VOMS thuộc giai đoạn 2. Ứng dụng iPhone thuộc giai đoạn 3.
+```bat
+set "QA=%LOCALAPPDATA%\EC15"
+set "ELECARE_DATA=%QA%\data"
+set "ELECARE_INBOX="
+.venv\Scripts\python.exe -X utf8 -m uvicorn app:app --host 127.0.0.1 --port 3315
+```
+
+### Ca A · Tắt máy, mất mạng và tải tiếp
+
+1. Mở http://127.0.0.1:3315. Tạo hai hồ sơ BSS `B.HCM00001` và `B.HCM00002` cùng kỳ 12/2026–01/2027, lần 1, mỗi hồ sơ 3 tủ. Trong **Drive → Chọn thư mục**, chọn thư mục trống, ví dụ `G:\Elecare-Test`, và bật tự nhập.
+2. Chuẩn bị một bản sao thư mục con `Mau-50\B.HCM00001_2026-12_2027-01_L1` trên thiết bị thứ hai. Dừng máy chủ bằng Ctrl+C, tắt máy thử. Dùng thiết bị thứ hai đưa thư mục con vào thư mục nhận đã chọn.
+3. Mở Elecare trước khi Drive sẵn sàng. Thử mất mạng khi tải tệp chỉ ở trên đám mây, sau đó nối lại. Ghi rõ nếu không tái hiện được tình huống mất mạng giữa lúc tải. Đợi quét định kỳ mỗi phút trước khi thử **Quét lại**.
+4. Kiểm tra 48 ảnh và 2 PDF, mở đủ hai trang mỗi PDF. Khởi động lại, kiểm tra không tăng số tệp. Dừng máy chủ bằng Ctrl+C rồi đối chiếu nguồn, biên nhận, đúng hồ sơ, từng bản gốc và tính toàn vẹn SQLite. Đổi đường dẫn ổ Drive nếu cần.
+
+```bat
+.venv\Scripts\python.exe -X utf8 tests\qa_drive.py check "%QA%\Mau-50" "G:\Elecare-Test" "%QA%\data\elecare.db"
+```
+
+### Ca B · HEIC có EXIF trong hồ sơ riêng
+
+Mở lại máy chủ. Chép `Mau-HEIC\B.HCM00002_2026-12_2027-01_L1` vào thư mục nhận. Mở ảnh trên màn hình rộng và hẹp. Kiểm tra nền xanh ngọc và góc vàng phía trên bên trái. Bấm **Tải ảnh** và lưu bản gốc vào `%QA%\download.heic`, ngoài thư mục mẫu và Drive. Dừng máy chủ rồi chạy lệnh sau.
+
+```bat
+.venv\Scripts\python.exe -X utf8 tests\qa_drive.py check-heic "%QA%\Mau-HEIC" "G:\Elecare-Test" "%QA%\data\elecare.db" "%QA%\download.heic"
+```
+
+Ghi phiên bản Windows, phiên bản Drive, chế độ đồng bộ, commit, kết quả từng bước và lỗi nếu có. Hai lệnh đối chiếu không thể tự xác nhận hộp chọn, chế độ Stream, mất mạng hoặc tắt máy. Giữ các mục chưa thử ở trạng thái chờ.
+
+### Cập nhật và khôi phục tách biệt với Drive
+
+Dùng bản sao Git có lịch sử tới `v1.2.1`, Python 3.12, Node.js 24, Tesseract 5 và môi trường Python có Pillow, Playwright và Chromium. Chạy ở gốc dự án với kết nối mạng để tải các gói phụ thuộc.
+
+```bat
+set "PYTHONUTF8=1"
+.venv\Scripts\python.exe -m pip install playwright
+.venv\Scripts\python.exe -m playwright install chromium
+.venv\Scripts\python.exe tests\qa_update.py
+```
+
+Công cụ lấy mã đã commit ở `HEAD`, tạo bản thử đánh số 1.2.2 trong thư mục tạm, cài 1.2.1 từ commit `7d6d15d`, tạo một album thử có JPEG chứa EXIF, nhãn đã duyệt, mẫu học và note. Trong các tiến trình thử, hai địa chỉ manifest và ZIP trỏ đến tệp cục bộ. Chromium bấm nút **Cập nhật** trên trang 1.2.1. Bộ quản lý cài và kiểm tra gói, sao lưu, khởi động lại và tải lại trang.
+
+Chỉ tính đạt nếu chương trình thoát mã 0 với cả hai dòng PASS. Ca thử kiểm tra 20 mã SHA-256, phiên bản và tiến trình mới, ánh xạ hồ sơ qua năm, ID ảnh, nội dung gốc, nhãn, note, cách ly mẫu cũ, bản sao của bộ cập nhật và bản sao trước đổi cấu trúc. Sau đó công cụ chép bản sao của bộ cập nhật sang thư mục độc lập, khởi động lại bằng 1.2.1 và kiểm tra lại qua HTTP. Đây là khôi phục từ bản sao, chưa thử tự quay về khi ứng dụng mới lỗi khởi động.
+
+Quy trình không thay phiên bản trong Git, tạo tag hay mở kênh phát hành. Không thao tác VOMS. Xem [trạng thái nghiệm thu](workspace-release-followup.md).
