@@ -19,7 +19,9 @@ from tests.test_workspace import profile
 
 class DriveVerificationTests(unittest.TestCase):
     def setUp(self):
-        self.root = Path(self.enterContext(TemporaryDirectory()))
+        # TEMP can contain an 8.3 alias on Windows. Match the canonical path
+        # saved by the application's folder picker.
+        self.root = Path(self.enterContext(TemporaryDirectory())).resolve()
         self.inbox = self.root / "Thư mục thử"
         self.inbox.mkdir()
         self.enterContext(patch.dict(os.environ, ELECARE_INBOX=str(self.inbox)))
@@ -34,6 +36,11 @@ class DriveVerificationTests(unittest.TestCase):
         station = review.profile("new", profile(code=source.name.split("_")[0]))["station"]
         shutil.copytree(source, self.inbox / source.name)
         self.assertTrue(inbox.scan())
+        status = inbox.status()
+        self.assertFalse(status["error"], status["error"])
+        problems = {(e["state"], e["detail"]) for e in status["entries"] if e["state"] != "imported"}
+        self.assertFalse(problems, problems)
+        self.assertTrue(app.library(station)["photos"], "No photos imported")
         return source.parent, station
 
     def test_verify_both_cases_after_restart_and_check_original_download(self):

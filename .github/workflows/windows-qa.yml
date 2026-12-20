@@ -38,8 +38,22 @@ jobs:
           & "$dest\tesseract.exe" --version
           "ELECARE_TESSERACT=$dest\tesseract.exe" >> $env:GITHUB_ENV
       - run: "python -m pip install --only-binary=:all: -r requirements.txt playwright"
-      - run: python -m playwright install chromium
+      - id: browser
+        run: python -m playwright install chromium
+      - name: Check the Windows file metadata used for inbox reads
+        shell: python
+        run: |
+          import os, tempfile, pathlib, inbox
+          with tempfile.TemporaryDirectory() as tmp:
+              root = pathlib.Path(tmp)
+              print("TEMP is canonical:", root.resolve() == root.absolute())
+              sample = root / "photo.png"
+              sample.write_bytes(b"test")
+              with sample.open("rb") as handle:
+                  print("stat:", inbox.signature(sample.stat()))
+                  print("fstat:", inbox.signature(os.fstat(handle.fileno())))
       - name: Check synthetic files on local storage (no Drive Stream)
         run: python -m unittest tests.test_qa_drive -v
       - name: Click Update in 1.2.1 and restore in an isolated library
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
         run: python -u tests/qa_update.py
