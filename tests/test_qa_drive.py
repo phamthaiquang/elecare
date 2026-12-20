@@ -43,6 +43,17 @@ class DriveVerificationTests(unittest.TestCase):
         self.assertTrue(app.library(station)["photos"], "No photos imported")
         return source.parent, station
 
+    def test_read_unchanged_file_by_its_discovered_signature(self):
+        photo = self.inbox / "ảnh.png"
+        photo.write_bytes(b"test")
+        entries, errors = inbox.discover(self.inbox)
+        self.assertFalse(errors)
+        (entry,) = entries
+        relative, _, signature = entry
+        with photo.open("rb") as handle:
+            self.assertEqual(signature, inbox.signature(os.fstat(handle.fileno())))
+        self.assertEqual(inbox.snapshot(self.inbox, relative, signature), b"test")
+
     def test_verify_both_cases_after_restart_and_check_original_download(self):
         batch, _ = self.import_case()
         local, station = self.import_case(heic=True)
