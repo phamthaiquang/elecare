@@ -43,3 +43,7 @@ jobs:
       - run: python -m playwright install chromium
       - name: Click Update in 1.2.1 and restore in an isolated library
         run: python -u tests/qa_update.py
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: Exercise workspace and Drive refresh in Chromium with synthetic files
+        run: python -u tests/qa_workspace.py
