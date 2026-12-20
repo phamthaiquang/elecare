@@ -94,16 +94,27 @@ def snapshot(root, relative, expected):
     import app as core
 
     p = safe_path(root, relative)
+    listed = p.stat()
+    if signature(listed) != expected:
+        raise OSError
     with p.open("rb") as f:
         before = os.fstat(f.fileno())
-        if signature(before) != expected or not stat.S_ISREG(before.st_mode):
+        # Windows Python 3.12 can report different ctimes for stat and fstat
+        # after a copy. Compare full signatures within each API, and match
+        # the open file to the path by file ID, size and modification time.
+        if (
+            not stat.S_ISREG(before.st_mode)
+            or before.st_ino != listed.st_ino
+            or before.st_size != listed.st_size
+            or before.st_mtime_ns != listed.st_mtime_ns
+        ):
             raise OSError
         if before.st_size > core.MAX_SIZE:
             raise HTTPException(413, "Tệp vượt 32 MB.")
         # The staged buffer never touches the synced folder. On a crash the
         # durable pending entry survives, while no half-written file remains.
         raw = f.read(core.MAX_SIZE + 1)
-        if not raw or len(raw) != before.st_size or signature(os.fstat(f.fileno())) != expected:
+        if not raw or len(raw) != before.st_size or signature(os.fstat(f.fileno())) != signature(before):
             raise OSError
     if signature(safe_path(root, relative).stat()) != expected:
         raise OSError

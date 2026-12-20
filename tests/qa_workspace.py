@@ -209,13 +209,29 @@ def exercise(page, url, root):
     expect(button(sheet, "Thêm mẫu huấn luyện")).to_be_visible()
     button(sheet, "Đóng").click()
     print("old album preview and context menu passed", flush=True)
+    # Hold the user's navigation across the first Drive polling interval.
+    page.clock.install()
+    page.reload()
+    target = url + "api/library?station=" + station
+    held = []
+    page.route(target, lambda route: held.append(route))
+    with page.expect_request(target):
+        button(desk, "Mở " + caption).click()
+    with page.expect_response("**/api/inbox?summary=true") as poll:
+        page.clock.fast_forward(6000)
+    state = poll.value.json()
+    assert state["folder"] and state["scanned"] and not state["busy"]
+    held[0].continue_()
+    expect(panel).to_contain_text("Phiếu TEST-1")
+    assert page.evaluate("localStorage.getItem('elecare.station')") == station
+    print("opening a dossier survives the Drive refresh", flush=True)
     assert not errors, errors
     assert not external, external
     print("annotation, undo and clipboard passed without external browser requests", flush=True)
 
 
 if __name__ == "__main__":
-    with TemporaryDirectory() as incoming, demo(incoming) as address, sync_playwright() as pw:
+    with TemporaryDirectory() as incoming, demo(Path(incoming).resolve()) as address, sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM_EXECUTABLE"))
         page = browser.new_page(viewport={"width": 1340, "height": 900})
         try:

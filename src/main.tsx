@@ -216,7 +216,7 @@ function App() {
   const [working, setWorking] = useState(false)
   const [dragging, setDragging] = useState(false)
   const timer = useRef(0)
-  const request = useRef(0)
+  const request = useRef<symbol | null>(null)
 
   function notify(text: string) {
     setToast(text)
@@ -235,7 +235,12 @@ function App() {
   }
 
   async function load(id?: string, destination = 'all', keepFilters = false) {
-    const index = ++request.current
+    // A scan can finish while the user is opening a different dossier.
+    // Let navigation supersede a background refresh, never the reverse.
+    const background = keepFilters && (destination === 'folders' || destination === 'inbox')
+    if (background && request.current) return
+    const index = Symbol()
+    request.current = index
     try {
       const data = await api<Library>('/library' + (id ? '?station=' + encodeURIComponent(id) : ''))
       if (index !== request.current) return
@@ -245,8 +250,11 @@ function App() {
       else filter(destination)
       setFailure('')
     } catch (err) {
+      if (index !== request.current || background) return
       if (id) return void load()
       setFailure(message(err))
+    } finally {
+      if (index === request.current) request.current = null
     }
   }
   useEffect(() => {
