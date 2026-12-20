@@ -39,7 +39,16 @@ class DriveVerificationTests(unittest.TestCase):
         status = inbox.status()
         self.assertFalse(status["error"], status["error"])
         problems = {(e["state"], e["detail"]) for e in status["entries"] if e["state"] != "imported"}
-        self.assertFalse(problems, problems)
+        if problems:
+            # Expose the failing operation instead of only the retry text shown in the UI.
+            with app.connection() as db:
+                entry = db.execute("SELECT * FROM inbox_entries WHERE state!='imported' LIMIT 1").fetchone()
+            path = Path(entry["root"]) / entry["path"]
+            with path.open("rb") as handle:
+                self.assertEqual(entry["signature"], inbox.signature(path.stat()))
+                self.assertEqual(entry["signature"], inbox.signature(os.fstat(handle.fileno())))
+            inbox.process(entry)
+            self.fail(f"Unexpected retry after a stable import: {problems}")
         self.assertTrue(app.library(station)["photos"], "No photos imported")
         return source.parent, station
 
@@ -53,6 +62,17 @@ class DriveVerificationTests(unittest.TestCase):
         with photo.open("rb") as handle:
             self.assertEqual(signature, inbox.signature(os.fstat(handle.fileno())))
         self.assertEqual(inbox.snapshot(self.inbox, relative, signature), b"test")
+
+    def test_reject_replacement_with_same_size_and_modification_time(self):
+        photo = self.inbox / "ảnh.png"
+        photo.write_bytes(b"first")
+        original = photo.stat()
+        replacement = self.inbox / "replacement.png"
+        replacement.write_bytes(b"other")
+        os.utime(replacement, ns=(original.st_atime_ns, original.st_mtime_ns))
+        replacement.replace(photo)
+        with self.assertRaises(OSError):
+            inbox.snapshot(self.inbox, photo.name, inbox.signature(original))
 
     def test_verify_both_cases_after_restart_and_check_original_download(self):
         batch, _ = self.import_case()
