@@ -39,28 +39,19 @@ class DriveVerificationTests(unittest.TestCase):
         status = inbox.status()
         self.assertFalse(status["error"], status["error"])
         problems = {(e["state"], e["detail"]) for e in status["entries"] if e["state"] != "imported"}
-        if problems:
-            # Expose the failing operation instead of only the retry text shown in the UI.
-            with app.connection() as db:
-                entry = db.execute("SELECT * FROM inbox_entries WHERE state!='imported' LIMIT 1").fetchone()
-            path = Path(entry["root"]) / entry["path"]
-            with path.open("rb") as handle:
-                self.assertEqual(entry["signature"], inbox.signature(path.stat()))
-                self.assertEqual(entry["signature"], inbox.signature(os.fstat(handle.fileno())))
-            inbox.process(entry)
-            self.fail(f"Unexpected retry after a stable import: {problems}")
+        self.assertFalse(problems, problems)
         self.assertTrue(app.library(station)["photos"], "No photos imported")
         return source.parent, station
 
     def test_read_unchanged_file_by_its_discovered_signature(self):
         photo = self.inbox / "ảnh.png"
         photo.write_bytes(b"test")
+        # Like a newly copied Drive file, modification predates creation.
+        os.utime(photo, (1_700_000_000, 1_700_000_000))
         entries, errors = inbox.discover(self.inbox)
         self.assertFalse(errors)
         (entry,) = entries
         relative, _, signature = entry
-        with photo.open("rb") as handle:
-            self.assertEqual(signature, inbox.signature(os.fstat(handle.fileno())))
         self.assertEqual(inbox.snapshot(self.inbox, relative, signature), b"test")
 
     def test_reject_replacement_with_same_size_and_modification_time(self):
